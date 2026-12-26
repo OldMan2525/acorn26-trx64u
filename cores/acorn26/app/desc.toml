@@ -1,0 +1,275 @@
+# Made from the example core's file (cores/example/app/desc.toml). Owned by this core, yours to change; it is not part of the host contract.
+# What this file fixes: a 640 x 512 RGB565 canvas ([video] w and h: the frame writer's COLS and LINES, the register block's PIX_W and GEOM_LINES), shown 2 x 2
+# on 1920 x 1080, four buffers at the reset values of FB_BASE and FB_STRIDE.
+#
+# The description of the Acorn Archimedes core (record 6 of its .cor, compiled by the SDK's tools/descrec.py): its identity, the library that is its
+# code, the picture, Freeze, the menu. The registers are named as "block.property" of gateware.toml. `bin/menusim --desc app/desc.toml` of the
+# SDK shows the menu on the Mac.
+toml_a = "gateware.toml"
+
+[core]
+id = "ARCH"
+name = "Acorn Archimedes"
+title = "Acorn Archimedes"
+short_title = "ACORN26"
+folder = "acorn26"
+store = "Acorn Archimedes Settings"
+min_contract = 1
+reset_ms = 20
+hooks = "acorn26"             # the code of the core is the library acorn26 (lib/acorn26.cc): it exports the core hooks
+service_op = "media.poll"     # the base's service: the disk images ([window_media], [sector_media]), the USB keyboard's and mouse's events into the core ([rawkeys], [mouse])
+service_period_ms = 5
+caps = ["mouse", "hdf"]
+
+# The canvas of the frame writer (rtl/acorn26_fbw.v, D26): 640 x 512 RGB565, every VIDC mode centred in it (TV modes line doubled, 320-wide modes pixel
+# doubled, modes over 640 x 512 halved); shown 2 x 2 (1280 x 1024), centred on 1920 x 1080. Four buffers at the reset values of FB_BASE / FB_STRIDE (rtl/acorn26_regs.v)
+[video]
+w = 640
+h = 512
+scale = 2
+x0 = 320
+y0 = 28
+fb_base = "video.fb_base.reset"
+fb_stride = "video.fb_stride.reset"
+nbuf = 4
+reg_latest = "video.fb_latest"
+reg_seq = "video.frame_seq"
+reg_fb_base = "video.fb_base"
+reg_fb_stride = "video.fb_stride"
+
+# The hotkeys (T181; keys as hotkeys.h: 0-63 = col * 8 + row, 64 = RESTORE, 255 = none): C= (the USB keyboard's WIN / CMD key, which the Archimedes
+# keyboard does not have) + RESTORE menu, + "+" / "-" volume, + R reset, + P picture mode; no swap key (no "Joystick ports" setting). pc_keys: the items
+# name the USB keyboard's keys. The C64 keys reach the machine in the gateware (S4, D28), which leaves out the C= combinations above; the host's T181 key mask is not needed (gen_mono.py).
+[hotkeys]
+mod = [61, 255]
+actions = [64, 40, 43, 17, 255, 41, 255]
+pc_keys = true
+
+[freeze]
+reg_status = "machine.status"
+mask = 0x02
+timeout_ms = 200
+
+# ---- the USB keyboard as raw key events (S4, D28): the HID usage -> the Archimedes' key, row * 16 + column (archie.cpp's table; END = Copy, PRINT SCREEN = Print,
+# the key left of Z = the pound key, the menu key = the middle mouse button). A GUI key (WIN / CMD) is 7F: the gateware sends none and drops the presses made with it, so the
+# hotkeys do not reach RISC OS. CAPS LOCK is a plain key here (RISC OS toggles it). SCROLL LOCK opens the menu (the base).
+[rawkeys]
+reg = "input.rawkey"
+caps_usage = 0xFF
+caps_code = 0xFF
+hid = [
+  0xFF, 0xFF, 0xFF, 0xFF, 0x3C, 0x52, 0x50, 0x3E,
+  0x29, 0x3F, 0x40, 0x41, 0x2E, 0x42, 0x43, 0x44,
+  0x54, 0x53, 0x2F, 0x30, 0x27, 0x2A, 0x3D, 0x2B,
+  0x2D, 0x51, 0x28, 0x4F, 0x2C, 0x4E, 0x11, 0x12,
+  0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
+  0x47, 0x00, 0x1E, 0x26, 0x5F, 0x1B, 0x1C, 0x31,
+  0x32, 0x33, 0x33, 0x45, 0x46, 0x10, 0x55, 0x56,
+  0x57, 0x5D, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+  0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0xFF,
+  0x0F, 0x1F, 0x20, 0x21, 0x34, 0x35, 0x36, 0x64,
+  0x62, 0x63, 0x59, 0x22, 0x23, 0x24, 0x3A, 0x4B,
+  0x67, 0x5A, 0x5B, 0x5C, 0x48, 0x49, 0x4A, 0x37,
+  0x38, 0x39, 0x65, 0x66, 0x1D, 0x71
+]
+mod = [ 0x3B, 0x4C, 0x5E, 0x7F, 0x61, 0x58, 0x60, 0x7F ]
+
+# the USB mouse: Select, Menu, Adjust = left, middle, right
+[mouse]
+kind = "counters"
+reg_dx = "input.mouse_dx"
+reg_dy = "input.mouse_dy"
+reg_btn = "input.mouse_btn"
+clamp = 4000
+step = 127
+interval_ms = 4
+
+# ---- the video system of HDMI and the A/V port (D8): NTSC 60 Hz by default. A large core's host starts at
+# PAL 50 Hz; without this the Picture list offers 50 Hz rows only and the A/V port runs PAL. As the SNES / Vectrex: video_set_system and VMODE b0 only
+# (no C64_VIDEOFORMAT: the System Mode and sys_clk stay PAL); PAL-60 is gone. The start hook applies it at every start too.
+[[core_setting]]
+key = "Video system"
+values = ["NTSC (60 Hz)", "PAL (50 Hz)"]
+when = "live"
+apply = "acorn26.set_system"
+
+# ---- the ROM (S4): a file selector; empty = roms/riscos.rom of the core's folder, else the first ROM there. "Load as RISC OS ROM" in the file browser stores its file here too
+[[core_setting]]
+key = "RISC OS ROM"
+file = true
+when = "reset"
+apply = "acorn26.load_rom"
+
+# ---- the one page of the core: the test picture (CTRL b3:2, cores/acorn26/rtl/acorn26_video.v); it changes at once
+[[core_setting]]
+key = "Test picture"
+group = "video"
+values = ["Colour bars", "Grid", "Gradient", "Checkerboard"]
+when = "live"
+reg_bind = { reg = "machine.ctrl", shift = 2, mask = 3 }
+
+# ---- the file browser: any .rom as the RISC OS ROM (Arthur 1.2, RISC OS 2.00, 3.10, 3.11); it is remembered (the setting "RISC OS ROM")
+[[filetype]]
+ext = ".rom"
+  [[filetype.action]]
+  label = "Load as RISC OS ROM (restarts)"
+  op = "acorn26.load_rom"
+  bind = [ { arg = "path", file = true } ]
+  closes_menu = true
+
+# ---- tasks
+[[task]]
+label = "Reset"
+op = "machine.cold_reset"
+closes_menu = true
+
+# the disks (S5): floppy drives 0 and 1 (ADFS :0 and :1), hard disks 0 and 1 of the IDE card (IDEFS :4 and :5; they need the card's ROM, roms/ide.rom)
+[[task]]
+label = "Eject FD0"
+op = "window.eject"
+bind = [ { arg = "slot", int = 0 } ]
+
+[[task]]
+label = "Eject FD1"
+op = "window.eject"
+bind = [ { arg = "slot", int = 1 } ]
+
+[[task]]
+label = "Eject HD0"
+op = "sectors.eject"
+bind = [ { arg = "unit", int = 0 } ]
+
+[[task]]
+label = "Eject HD1"
+op = "sectors.eject"
+bind = [ { arg = "unit", int = 1 } ]
+
+[[task]]
+label = "Create blank floppy"
+op = "acorn26.new_disk"
+bind = [ { arg = "path", text = true }, { arg = "size", int = 0 } ]
+ask = "Name of the new floppy"
+ask_state = "acorn26.new_adf"
+pick_dir = true
+
+[[task]]
+label = "Create blank hard disk 20 MB"
+op = "acorn26.new_disk"
+bind = [ { arg = "path", text = true }, { arg = "size", int = 1 } ]
+ask = "Name of the new hard disk"
+ask_state = "acorn26.new_hdf"
+pick_dir = true
+
+[[task]]
+label = "Create blank hard disk 100 MB"
+op = "acorn26.new_disk"
+bind = [ { arg = "path", text = true }, { arg = "size", int = 2 } ]
+ask = "Name of the new hard disk"
+ask_state = "acorn26.new_hdf"
+pick_dir = true
+
+[[task]]
+label = "Create blank hard disk 500 MB"
+op = "acorn26.new_disk"
+bind = [ { arg = "path", text = true }, { arg = "size", int = 3 } ]
+ask = "Name of the new hard disk"
+ask_state = "acorn26.new_hdf"
+pick_dir = true
+
+# the CMOS RAM (saves/<ROM name>.cmos of the core's folder) back to the core's defaults
+[[task]]
+label = "Reset CMOS RAM to defaults"
+op = "acorn26.cmos_defaults"
+closes_menu = true
+
+# ---- the drives (S5)
+[[media]]
+name = "FD0"
+state = "acorn26.fd0.image"
+eject_op = "window.eject"
+eject_bind = [ { arg = "slot", int = 0 } ]
+exts = ".adf"
+mount = "Mount FD0"
+empty_tasks = "Create blank floppy"
+
+[[media]]
+name = "FD1"
+state = "acorn26.fd1.image"
+eject_op = "window.eject"
+eject_bind = [ { arg = "slot", int = 1 } ]
+exts = ".adf"
+mount = "Mount FD1"
+empty_tasks = "Create blank floppy"
+
+[[media]]
+name = "HD0"
+state = "acorn26.hd0.image"
+eject_op = "sectors.eject"
+eject_bind = [ { arg = "unit", int = 0 } ]
+exts = ".hdf"
+mount = "Mount HD0"
+empty_tasks = "Create blank hard disk 20 MB,Create blank hard disk 100 MB,Create blank hard disk 500 MB"
+
+[[media]]
+name = "HD1"
+state = "acorn26.hd1.image"
+eject_op = "sectors.eject"
+eject_bind = [ { arg = "unit", int = 1 } ]
+exts = ".hdf"
+mount = "Mount HD1"
+empty_tasks = "Create blank hard disk 20 MB,Create blank hard disk 100 MB,Create blank hard disk 500 MB"
+
+[[filetype]]
+ext = ".adf"
+  [[filetype.action]]
+  label = "Mount FD0"
+  op = "window.mount"
+  bind = [ { arg = "path", file = true }, { arg = "slot", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount FD1"
+  op = "window.mount"
+  bind = [ { arg = "path", file = true }, { arg = "slot", int = 1 } ]
+
+[[filetype]]
+ext = ".hdf"
+  [[filetype.action]]
+  label = "Mount HD0"
+  op = "sectors.mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount HD1"
+  op = "sectors.mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 1 } ]
+
+# the floppies: 800 KB images whole in the DDR2 window (0x01C00000, one MB each); the core logs the 8 KB blocks it wrote (rtl/acorn26_disk.v)
+[window_media]
+prefix = "FD"
+nslots = 2
+base = 0xC00000
+stride = 0x100000
+max_image = 819200
+mount_reg = 0x100
+mount_step = 0x10
+track_bytes = 8192
+ntracks = 100
+dlog_status = 0x1F0
+dlog_track = 0x1F1
+dlog_drive = 0x1F2
+dlog_pop = 0x1F3
+idle_flush_ms = 1000
+max_dirty_ms = 5000
+
+# the hard disks: sector by sector through the mailbox and the staging sector at 0x01E00000
+[sector_media]
+prefix = "HD"
+nunits = 2
+mount_reg = 0x180
+mount_step = 8
+feat_reg = 0x00C
+feat_sectors = 0x1
+mbox_status = 0x1A0
+mbox_lba = 0x1A4
+mbox_done = 0x1A8
+stage_off = 0xE00000
+idle_sync_ms = 1000
+done_tag_mask = 0xF0

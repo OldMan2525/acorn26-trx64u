@@ -1,0 +1,38 @@
+# TOML B of the Acorn Archimedes core's app (the layout of cores/pet/app/sdk.toml and cores/vectrex/app/sdk.toml): what its own app is linked from. The app is built from the
+# SDK package alone (tools/sdk_core_app.sh, ci/trxapps.sh): the base's archives, the sources the base compiles for the core with the [sizes] below, the library named below and the
+# blocks its TOML A names (tools/libtab.py mapcheck proves it on the link map). The core is described by its record (desc.toml, record 6 of the .cor, D25).
+[app]
+name = "acorn26"
+# D25: the packers put desc.toml into the .cor as record 6 and the app takes the core's data from it (coreapp/src/bundle.cc)
+desc_record = true
+# TOML A: the core's own (gateware.toml, checked against the RTL by tools/toml_a_list.py) and the blocks of the host's TOML A that the shared drivers (hw.cc) name on a large core of the
+# host top: the host's mode register (cart_regs), the five ICAP blocks of the loader (the way back to the host menu), the partition block and the host's master volume and tone
+# (audio_master). No drive, cartridge or IEC block: the base runs no drive, cartridge, REU or command interface probe in this app.
+toml_a = "gateware.toml"
+base_toml_a = "host.toml"
+base_blocks = ["cart_regs", "icap_id", "icap_data", "icap_enable", "icap_count", "audio_master"]   # 0.3.7: no "partition" block any more (T284, no DFX; as cores/pet/app/sdk.toml)
+
+# A small core is sized small (python3 tools/app_build.py table in the SDK lists every key and its default)
+[sizes]
+ops = 200
+states = 160
+report_bytes = 16384
+
+# The core's own code: the core hooks (export corehooks: the start hook applies "Video system" and loads riscos.rom), the operation acorn26.set_system
+# and the state acorn26.frames (the frame counter). The base calls acorn26_register at start.
+[[library]]
+name = "acorn26"
+sources = ["acorn26.cc"]
+headers = ["acorn26_blank.h"]
+register = "acorn26_register"
+exports = [{ name = "corehooks", major = 1 }]
+heap_keep = 0
+heap_peak = 0
+
+# The USB mouse (desc.toml [mouse], caps "mouse"): as cores/amiga/app/sdk.toml
+[[library]]
+name = "mouse"
+sources = ["mousesink.cc", "mouse_exports.cc", "mouse_board.cc"]
+headers = ["mousesink.h", "mouse_api.h"]
+exports = [{ name = "mouse", major = 1, table = "mouse_table" }]
+init = "mouse_lib_init"

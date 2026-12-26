@@ -1,0 +1,15 @@
+# FROM: where the first version of the files of this folder came from. History only: the files are the example's own now, edited here, never synced
+# (until v0.1.2 they were blocks/ddt/ and tools/sync_from_multicore.py renewed them; they were copied at the commit below and renamed ddt_ -> example_).
+# A core made with tools/new_core.py gets its own copy of this folder, renamed to <id>_.
+repository = "Jondalar/TRX64U-MultiCore"
+commit = "f598d1f3baf9a6aadff3e106cd68b59fd2707c36"
+source = "cores/ddt_mandel/trx"
+what = "register block (acorn26_regs.v), frame writer (acorn26_pixw.v), dummy raster (acorn26_dots.v), clock load (acorn26_clk_load.v)"
+edits = ["frame writer: the row stride follows COLS, a COLS it cannot lay out stops the elaboration", "renamed ddt_* -> example_*",
+         "S3 (2026-12-17): acorn26_pixw.v removed, replaced by this core's own acorn26_fbw.v (VIDC -> 1152 x 896 canvas)"]
+files = [
+  "acorn26_clk_load.v",
+  "acorn26_dots.v",
+  "acorn26_pixw.v",
+  "acorn26_regs.v",
+]

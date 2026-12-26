@@ -1,0 +1,441 @@
+# Made from the example core's file (cores/example/app/gateware.toml). Owned by this core, yours to change; it is not part of the host contract.
+#
+# TOML A of the Acorn Archimedes core (T239.3 D55 of MultiCore): the gateware's registers as capabilities. The register block is cores/acorn26/rtl/acorn26_regs.v with the
+# parameters of cores/acorn26/layer2_acorn26.v (ID "ARCH", 200 lines of 352 pixels); the host decodes 0x101A0000-0x101AFFFF to the core's window cw_*, so a
+# register's offset is its address minus 0x101A0000. Taken from MultiCore's cores/ddt_novic/app/gateware.toml (the same register block) with the field
+# machine.ctrl.pattern (b3:2: the test picture, cores/acorn26/rtl/acorn26_video.v) added.
+# Not described: page 6 (0x101A6000-0x101A6FFF), which acorn26_regs forwards to the host's pixel layer; the host's TOML A owns that layer.
+# desc.toml names a register of this file as "block.property" (the SDK's tools/descrec.py), so each number stands once.
+[io]
+iobase = 0x10000000
+u2p_io_base = 0x10100000
+
+[identity]
+id = "ARCH"
+block = "ident"
+
+# 000-00B: the ID "ARCH" (byte 0 first, the parameter ID of acorn26_regs), the caps bytes, the layer-2 contract the core was written for, and the build word (the host's USR_ACCESS)
+[[block]]
+name = "ident"
+module = "acorn26_regs"
+owner = "base"
+address = 0x101A0000
+size = 0xC
+  [[block.property]]
+  name = "id"
+  offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "caps"
+  offset = 0x4
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "caps2"
+  offset = 0x5
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "contract"
+  offset = 0x6
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "build"
+  offset = 0x8
+  width = 32
+  dir = "r"
+
+# 010 IRQ_EN, 014 IRQ_CAUSE (write 1 clears): b7 page flip done (px_ev_flip), b6 video frame start (px_ev_vsync)
+[[block]]
+name = "irq"
+module = "acorn26_regs"
+owner = "base"
+address = 0x101A0010
+size = 0x5
+  [[block.property]]
+  name = "irq_en"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "irq_cause"
+  offset = 0x4
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "vsync"
+    shift = 6
+    bits = 1
+    [[block.property.field]]
+    name = "flip"
+    shift = 7
+    bits = 1
+
+# 020-027: the host's DDR2 calibration
+[[block]]
+name = "ddr_cal"
+module = "acorn26_regs"
+owner = "base"
+address = 0x101A0020
+size = 0x8
+  [[block.property]]
+  name = "ddr_cal0"
+  offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "ddr_cal1"
+  offset = 0x4
+  width = 32
+  dir = "r"
+
+# 035-038: the picture's geometry, the parameters GEOM_LINES and PIX_W of acorn26_regs (this core: 200 lines of 352 pixels). GEOM_LINES is a 16 bit value at 035-036
+[[block]]
+name = "geom"
+module = "acorn26_regs"
+owner = "base"
+address = 0x101A0035
+size = 0x4
+  [[block.property]]
+  name = "lines"
+  offset = 0x0
+  width = 16
+  dir = "r"
+  [[block.property]]
+  name = "pix_w"
+  offset = 0x2
+  width = 16
+  dir = "r"
+
+# 0A0-0AB: the machine. ctrl b0 holds the core in reset, b1 halts it (Freeze); status b0 in reset, b1 held; frames is the core's own 32 bit word (this core: the frame counter)
+# 0AC-0BF: the Archimedes (acorn26): run b0 lets the machine out of reset (0 at power-up; the app sets it after loading the ROM);
+# vmode b0 (r60) = the idle raster and the A/V port at 60 Hz (the app's "Video system", reset 1);
+# dbg0-3 = VIDC vsyncs, CPU line reads, DDR2 misses, video stream restarts (layer2_acorn26.v)
+[[block]]
+name = "arc"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A00AC
+size = 0x14
+  [[block.property]]
+  name = "run"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "vmode"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "r60"
+    shift = 0
+    bits = 1
+  [[block.property]]
+  name = "dbg0"
+  offset = 0x4
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "dbg1"
+  offset = 0x8
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "dbg2"
+  offset = 0xC
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "dbg3"
+  offset = 0x10
+  width = 32
+  dir = "r"
+
+[[block]]
+name = "machine"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A00A0
+size = 0xC
+  [[block.property]]
+  name = "ctrl"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "reset_hold"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "halt"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "pattern"
+    shift = 2
+    bits = 2
+  [[block.property]]
+  name = "status"
+  offset = 0x4
+  width = 8
+  dir = "r"
+    [[block.property.field]]
+    name = "in_reset"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "held"
+    shift = 1
+    bits = 1
+  [[block.property]]
+  name = "frames"
+  offset = 0x8
+  width = 32
+  dir = "r"
+
+# 0C0-0CB: the picture's frame buffers. fb_base and fb_stride have the reset values of fbb_r and fbs_r in acorn26_regs.v: the host's REU block, four 640 x 512 RGB565 buffers one megabyte apart (0x01800000-0x01BFFFFF)
+[[block]]
+name = "video"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A00C0
+size = 0xC
+  [[block.property]]
+  name = "fb_latest"
+  offset = 0x0
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "frame_seq"
+  offset = 0x1
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "fb_overruns"
+  offset = 0x2
+  width = 16
+  dir = "r"
+  [[block.property]]
+  name = "fb_base"
+  offset = 0x4
+  width = 32
+  dir = "rw"
+    [[block.property.state]]
+    name = "reset"
+    value = 0x01800000
+  [[block.property]]
+  name = "fb_stride"
+  offset = 0x8
+  width = 32
+  dir = "rw"
+    [[block.property.state]]
+    name = "reset"
+    value = 0x00100000
+
+# 0D0-0D7: what the frame writer (rtl/acorn26_fbw.v) sees: geom = b10:0 width (dots), b25:16 lines of the shown area, b27 lines halved, b28 pixels halved, b29 pixels doubled, b30 lines doubled, b31 mode 23;
+# skipped = frames not captured (the DDR2 side was still writing the one before)
+[[block]]
+name = "vid"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A00D0
+size = 0x8
+  [[block.property]]
+  name = "geom"
+  offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "skipped"
+  offset = 0x4
+  width = 16
+  dir = "r"
+
+# 0E0-0E3 (S4, D28): the inputs the base writes. rawkey: a write queues one key event {release, Archimedes row[2:0], column[3:0]} (7F = a GUI key), a read says in b0 that 8 more fit;
+# mouse_dy sends the pair; mouse_btn b0 left, b1 right, b2 middle (rtl/acorn26_kart.v)
+[[block]]
+name = "input"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A00E0
+size = 0x4
+  [[block.property]]
+  name = "rawkey"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "mouse_dx"
+  offset = 0x1
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "mouse_dy"
+  offset = 0x2
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "mouse_btn"
+  offset = 0x3
+  width = 8
+  dir = "w"
+
+# 0E4-0E7 (S4, D28): the PCF8583's 256 bytes through an address and a data register (rtl/acorn26_cmos.v; 1 us after each write), cnt changes when the machine changed a CMOS byte;
+# kbd_stat = the keyboard controller: b2:0 state (3 = idle after the handshake), b3 key scan on, b4 mouse on, b7:5 LEDs
+[[block]]
+name = "cmos"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A00E4
+size = 0x4
+  [[block.property]]
+  name = "addr"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "data"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "cnt"
+  offset = 0x2
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "kbd_stat"
+  offset = 0x3
+  width = 8
+  dir = "r"
+
+# 00C (S5): b0 = 1: HDF_SIZE counts sectors (the base's [sector_media] reads it)
+[[block]]
+name = "feat"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A000C
+size = 0x1
+  [[block.property]]
+  name = "features"
+  offset = 0x0
+  width = 8
+  dir = "r"
+
+# 100, 110 (S5): MOUNT of the floppy drives 0 and 1: b0 a disk is in (rtl/acorn26_disk.v, images at the DDR2 window offset 0xC00000, one MB each)
+[[block]]
+name = "floppy"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A0100
+size = 0x11
+  [[block.property]]
+  name = "mount0"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "mount1"
+  offset = 0x10
+  width = 8
+  dir = "rw"
+
+# 180-18F (S5): the IDE card's two disks: MOUNT as the floppies' and the size in sectors (written before MOUNT)
+[[block]]
+name = "hdf"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A0180
+size = 0x10
+  [[block.property]]
+  name = "mount0"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "size0"
+  offset = 0x4
+  width = 32
+  dir = "w"
+  [[block.property]]
+  name = "mount1"
+  offset = 0x8
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "size1"
+  offset = 0xC
+  width = 32
+  dir = "w"
+
+# 1A0-1AB (S5): the hard disks' sector mailbox: status b0 a request waits, b1 write, b2 unit, b7:4 its tag; lba; done = the request's tag
+[[block]]
+name = "mbox"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A01A0
+size = 0xC
+  [[block.property]]
+  name = "status"
+  offset = 0x0
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "lba"
+  offset = 0x4
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "done"
+  offset = 0x8
+  width = 8
+  dir = "w"
+
+# 1B0-1B2 (S5): the IDE card's 16 KB ROM: address, then data (the address counts on; 1 us a byte). A card without its ROM does not answer
+[[block]]
+name = "podrom"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A01B0
+size = 0x3
+  [[block.property]]
+  name = "addr"
+  offset = 0x0
+  width = 16
+  dir = "w"
+  [[block.property]]
+  name = "data"
+  offset = 0x2
+  width = 8
+  dir = "w"
+
+# 1F0-1F3 (S5): the log of written floppy blocks: status b0 not empty, b1 overflow (write 1 clears); track = the 8 KB block, drive; any write of pop moves on
+[[block]]
+name = "dlog"
+module = "acorn26_regs"
+owner = "core"
+address = 0x101A01F0
+size = 0x4
+  [[block.property]]
+  name = "status"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "track"
+  offset = 0x1
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "drive"
+  offset = 0x2
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "pop"
+  offset = 0x3
+  width = 8
+  dir = "w"

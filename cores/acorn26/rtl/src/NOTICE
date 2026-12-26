@@ -1,0 +1,76 @@
+Vendored machine RTL of the Acorn Archimedes core (core id acorn26).
+
+Upstream : https://github.com/MiSTer-devel/Archie_MiSTer  (port of the MiST "archie" core by Stephen Leary)
+Commit   : f12623a9f2dbb080fdf5f0302ad715b375633c92 (2026-10-21, "VIDC: stabilize and correctly serialize high-resolution Mode 23 (#28)")
+Path     : rtl/ (amber/, vidc/, fdc/, archimedes_top.v, memc*.v, ioc*.v, latches.v, podule_ide.sv, EEPROM_24C0x.sv)
+Licences : Amber ARM core (amber/a23_*) LGPL 2.1 (OpenCores, Conor Santifort); archimedes_top.v and others GPL v3 or later
+           (file headers); the upstream ReadMe states the core itself is dual LGPL/BSD. The combined work is GPL v3.
+Not taken: board files (Archie.sv, sys/, pll*, video_pll*, sdram.v, hps_ext.v), Quartus *.qip, cmos.mif (not a file here; since S4 its 256
+           default bytes, with the filing system set to ADFS, are the table cmos_default in app/lib/acorn26.cc), riscdevide_rom.hex (third-party podule firmware: never in this repository).
+Changes  : kept as one patch, cores/acorn26/rtl/acorn26-src.patch (apply with patch -p1 in rtl/src to the pristine files below):
+           1. memc.v: the reset branch's four blocking assignments (vid_load, snd_load, cur_load, dma_ack_r) made non-blocking like the
+              rest of that always block (Quartus accepts the mix, Vivado/Verilator do not); same behaviour. (2026-12-15)
+           2. fdc/fdc1772.sv: fdc1772_dpram rewritten as two byte-lane true dual-port RAMs (Vivado did not infer the upstream [1:0][7:0] array
+              as block RAM: ~1 KB of flip-flops); same behaviour (random bench vs upstream, 200k cycles, 0 mismatches). (2026-12-15)
+           3. memc.v + archimedes_top.v: new output mem_dma_o / MEM_DMA_O (which master owns the memory cycle: 0 CPU, 1 video, 2 cursor,
+              3 sound) for the DDR2 memory controller's stream buffer; nothing else changes. (2026-12-15)
+
+           4. amber/a23_core.v, a23_execute.v, a23_fetch.v, archimedes_top.v: (* keep_hierarchy = "yes" *) on the a23's instance and its
+              submodules' instances (fetch, decode, execute, coprocessor, barrel shift, ALU, multiply, register bank, cache, wishbone).
+              Vivado 2024.1 segfaults in Cross Boundary and Area Optimization on the flattened a23 (OOC and in the full build); with the
+              hierarchy kept it synthesises (OOC, -flatten_hierarchy none: 2,567 LUT). Attributes only, no logic change. (2026-12-15)
+
+           5. archimedes_top.v: the parameter CLKCPU gets the default 42000000 (upstream has none; Quartus accepts that), so the full build
+              can instantiate the machine without a parameter and link its out-of-context checkpoint into the black box. (2026-12-15)
+           6. vidc/vidc.v: the video DMA channel's FIFO is 32 words instead of 8 (FIFO_SIZE 5; the same LUT RAM). At 8 words (refill at 4 free) a memory
+              wait over 1.27 us in mode 27 empties it, and the rest of the frame moves right. (2026-12-23)
+           7. podule_ide.sv, archimedes_top.v: the podule's ROM is written by the application (rom_we, rom_a, rom_d) instead of $readmemh; it starts as FF (no card). ide.v
+              is replaced by acorn26_ata.v (ours: two drives, commands and sector buffer in the gateware), so the ports ide_* became POD_ROM_* and HD_*. (2026-12-24)
+           8. fdc/fdc1772.sv: one `always begin` is `always @(*) begin` (an endless loop in simulators); same behaviour. (2026-12-24)
+           9. (withdrawn: the bring-up trace, D33, taken out again by D39. 2026-12-26)
+          10. fdc/fdc1772.sv: WIDX, fdn, fd_any, fd_motor, step_in, step_out, data_in, data_in_strobe declared before their first use (D34). (2026-12-25)
+          11. ioc.v, ioc_irq.v: IRQ status A b4 (power on reset) is set by the reset instead of lost in it (D36). (2026-12-25)
+          12. fdc/fdc1772.sv: write track (upstream: ends at once without asking for data). The bytes come from the CPU at the disk's speed for one turn; a sector
+              whose header fits the image is written to it; after a track without one, the drive's sectors are not found until its motor stops (D39). (2026-12-26)
+
+sha256 of the pristine files (paths relative to this folder):
+7ef0d73d2054908f32b2149f0b2ddd1b1cdf15afe34891276c3d97d51583ee9f  EEPROM_24C0x.sv
+e060713ec9eb9a3d61e9cad7419070eaf303bd1a6fde14184816e82a3db96013  amber/a23_alu.v
+618a21e52674e7d9061e69e35ea51934c4618a39938353eb61ef0818a4ae6e3a  amber/a23_barrel_shift.v
+4abe8d68002736fa89fdbddb3a9cca76aa736b09918008093016c2dc3e6e613a  amber/a23_barrel_shift_fpga.v
+51555cf7a822f2009c7f1d73987802456eb3096e5a49fd1775768f567a4072c5  amber/a23_cache.v
+b0835f36b45467146c8d78576386212f3ed2932b4590d253e3fa07f42b2a0600  amber/a23_config_defines.v
+54e015940b854e44cc8a5e5b4d5d37aaab35e2f929fe9b1a0f254c83dcd7db3c  amber/a23_coprocessor.v
+b622606425b6ac52ad620d899ae0471ab44c6afe0a7cc330aba751e86a8057ab  amber/a23_core.v
+26064c1f260318b3e633ac5700f6c02c42aedda1ff981467408fce1ffeaf2fe6  amber/a23_decode.v
+066ccc36c38c97eaa074eaaa81988c90f0028f0ae1d394438c3e1355e950155f  amber/a23_decompile.v
+52ed9090456a5381fb8136150360443520bb91dcf7acf999ba5998d4b4c7e032  amber/a23_execute.v
+4a19db32a765308add72143d892e0adf12a46f814a1e8996f5262876ceb2c3c5  amber/a23_fetch.v
+7a0140c39b9d14166d66a69f409b33f938a9086f7fed2b46683e4b8f4a4329c0  amber/a23_functions.v
+1627136c07754606863708e01f08b34923af483e17b0981a825723376fe287bf  amber/a23_localparams.v
+718a089c8fe603e1083ef9576fcb6c678185dcd334c9f295d7000c5448c9bca1  amber/a23_multiply.v
+eba019478175c59c3ac2e11d2d9a1778df793e927b4461c83fea0cf0f9b35003  amber/a23_ram_register_bank.v
+2ebf6e488a1ffd0e651c3b4156acb1b4ccce8f35d4589796bf5d5b31e1bc57c7  amber/a23_register_bank.v
+558426ec466235c509eb2cf84f74810aff9a76786e469a8835a403d7aba1f964  amber/a23_wishbone.v
+dc63f5923e9663d2a8c1c2596750f066114f6e4105735a832c040b27efc251b8  amber/debug_functions.v
+22f5d2c98090ea86f834a991558fe19afdf2d93b8a6079f959ee9cbeec3782f3  amber/memory_configuration.v
+3e27c3c60f75c3e0354f3d956c753f08271571c2e9d2b6efdd0da1218c330610  amber/sram_byte_en.v
+5e1219c02a15d7a54db5a3db4d410343e2d39c9a77ffae7871814e96346b789c  amber/sram_line_en.v
+abdeee6a94040e9a98e1be6a212c5e0f331d3da35a5f1724637651fc57ea4de7  archimedes_top.v
+7bd4316deec7e0ae5e17eea7edc62bc8745a0446550037ca4117927c52ce8c6c  fdc/fdc1772.sv
+4c2239ced594059a63ca2f72bc8d7d637d07aec2bd98a4f484a5fe3a545962df  fdc/floppy.v
+be5ba0db45208fd4cdcd8e2e005933403199fe2fc0e3e768753ef1d4f144bb24  ide.v  (removed here, item 7)
+8d8fb59ba7aceaa2fdd7a0aba1369bd1fa83db8c2fdee71ce359e6c5b16e5381  ioc.v
+8911b5aaf9eb6eee4272ea9ec5646bba8e1449e736f8c05db3be38503de9d302  ioc_irq.v
+714f3f0de5145e50842a003ac9e038305ba8df7b5f11098f2205e4e6bd483479  latches.v
+10378deff81f35af20938171b2d63a43b7cd80777dca17150fa79afad13a8006  memc.v
+d5f8d0918a6a2d37ebb679d5b977fe3080e3aeb109d3069ec24796f9c30c8009  memc_translator.v
+cbfd27ede128bf62ecfb5c21c103e592570e414e2fe602649d0c126ea44535a7  podule_ide.sv
+ce93207325d9a3a7525f978cec7d1bc135d86a685b851dd9246ef9c27a73dfb9  vidc/mode23_cursor_serializer.v
+c7e85472e2af20c6b35a236cf0ada2fecc21f3a541bfbced4e3e0e2be55f13a7  vidc/vidc.v
+31554901bb1629816c1cf67efe3fbe7e35c86421581eb5e150dbde8d23db64b0  vidc/vidc_async_fifo.v
+ff5a472f97ee25f34a1aafeca3bfbcb4bde36fe226252737e6f6a64c7a4faf70  vidc/vidc_audio.v
+8f5a59a84e722021aa9fe9df584986489a7c641a0e263690314befd1f9225095  vidc/vidc_command_fifo.v
+81cb6330ed9288b30cfb0fcaa6da0895b62f03cb2ff1db9c958dc9f3f4635279  vidc/vidc_dmachannel.v
+6e7552312483e0a1593e2b8a26c77ac1ae70db56a267a075a6590d7fad68ce6d  vidc/vidc_fifo.v
+52ce7e9433448fb3957f7501131a66c665b944e51a0ce4caedcd2fd95304ff46  vidc/vidc_timing.v
