@@ -35,7 +35,8 @@ static int sfind(const char *k) { return !strcmp(k, "RISC OS ROM") ? 1 : -1; }
 static const char *sct(const char *) { return setting.c_str(); }
 static bool sst(int i, const char *t) { CK(i == 1); setting = t; return true; }
 static uint8_t sum(const uint8_t *c) { int s = 1; for (int a = 0x40; a < 0x100; a++) s += c[a]; for (int a = 0x10; a < 0x3F; a++) s += c[a]; return s; }
-static int op(const char *n, const char *path) { for (auto &d : ops) if (!strcmp(d.name, n)) { OpArgs a{}; char m[240] = ""; OpOut o{ m, 240, false, nullptr, 0, 0 }; a.n = 1; a.sv[0] = path; return d.fn(nullptr, a, o); } CK(false); return -1; }
+static int op1(const char *n, const char *path) { for (auto &d : ops) if (!strcmp(d.name, n)) { OpArgs a{}; char m[240] = ""; OpOut o{ m, 240, false, nullptr, 0, 0 }; a.n = 1; a.sv[0] = path; return d.fn(nullptr, a, o); } CK(false); return -1; }
+static int op(const char *n, const char *path) { for (int i = 0; i < 4 && !strcmp(n, "acorn26.poll"); i++) op1(n, path); return op1(n, path); }      // the poll comes ten times a second, its CMOS part twice
 static bool msrc(const char *k, char *b, int n) { auto i = media.find(k); snprintf(b, n, "%s", i == media.end() ? "" : i->second.c_str()); return i != media.end(); }
 static bool tpath(const char *nm, const char *e, char *o, int n) { snprintf(o, n, "/usb0/%s%s", nm, e); return true; }
 static int mk(const char *nm, int what, bool *more = nullptr, std::string *msg = nullptr) { OpArgs a{}; char m[240] = ""; OpOut o{ m, 240, false, nullptr, 0, 0 }; a.n = 2; a.sv[0] = nm; a.iv[1] = what; int rc = new_disk(nullptr, a, o); if (more) *more = o.more; if (msg) *msg = m; return rc; }

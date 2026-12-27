@@ -75,13 +75,13 @@ module av_rgb #(
         s_cfg <= {s_cfg[1:0], cfg_tgl}; s_fr <= {s_fr[1:0], front_tgl}; s_bk <= {s_bk[1:0], back_tgl}; s_dn <= {s_dn[1:0], a_done_tgl};
     end
     reg [6:0]  c_ctrl = 7'd0;
-    reg [9:0]  c_w = 10'd0;
+    reg [10:0] c_w = 11'd0;                              // acorn26: up to 1152 (format 1)
     reg [10:0] c_h = 11'd0;
     reg [15:0] c_stride = 16'd0;
     reg [26:4] c_show = 23'd0;
     always @(posedge clk) begin
         if (s_cfg[2] != s_cfg[1]) begin
-            c_ctrl <= r_ctrl; c_w <= (r_w > 16'd960) ? 10'd960 : r_w[9:0]; c_h <= (r_h > 16'd1080) ? 11'd1080 : r_h[10:0]; c_stride <= r_stride;
+            c_ctrl <= r_ctrl; c_w <= (r_w > 16'd1152) ? 11'd1152 : r_w[10:0]; c_h <= (r_h > 16'd1080) ? 11'd1080 : r_h[10:0]; c_stride <= r_stride;
         end
         if (s_fr[2] != s_fr[1]) c_show <= r_front[26:4];
         if (s_bk[2] != s_bk[1]) c_show <= r_back[26:4];
@@ -126,7 +126,7 @@ module av_rgb #(
 
     // ---- per frame (at line 3, inside the broad lines at either standard): what is shown and where
     reg        f_en = 1'b0, f_two = 1'b0;
-    reg [9:0]  f_w = 10'd0;
+    reg [10:0] f_w = 11'd0;
     reg [7:0]  f_n = 8'd0;
     reg        f_fmt2 = 1'b0;
     reg [8:0]  f_top = 9'd0, f_rows = 9'd0;              // black lines above, lines shown
@@ -134,7 +134,7 @@ module av_rgb #(
     reg [15:0] f_stride = 16'd0;
     reg [26:4] f_show = 23'd0;
     wire        fmt2_c = FMT2 != 0 && c_ctrl[3:1] == 3'd2;      // 32 bit pixels: four to a word (FMT2 = 0: never, the muxes fold away)
-    wire [7:0]  n_new  = fmt2_c ? c_w[9:2] + {7'd0, c_w[1:0] != 2'd0} : {1'b0, c_w[9:3]} + {7'd0, c_w[2:0] != 3'd0};
+    wire [7:0]  n_new  = fmt2_c ? c_w[9:2] + {7'd0, c_w[1:0] != 2'd0} : c_w[10:3] + {7'd0, c_w[2:0] != 3'd0};
     wire        n_fits = ((n_new - 8'd1) >> AW) == 8'd0;        // the line (n_new >= 1 words) fits the RAM pair: its last word is word n_new - 1 < 2^AW
     wire [10:0] act_x = {2'b00, ACT};
     wire        two_n = c_h > act_x + {2'b00, ACT[8:2]};        // taller than 1.25 x the window: two lines into one
@@ -145,7 +145,7 @@ module av_rgb #(
     wire        fit_n = two_n && hs_n > {2'b00, FIT};       // a tall source: fitted, not cropped
     reg  [10:0] f_h = 11'd0;                                 // source lines (the fit's accumulator step)
     always @(posedge clk) if (hc == 12'd0 && ly == 9'd3) begin
-        f_en   <= on && c_ctrl[0] && (c_ctrl[3:1] == 3'd1 || fmt2_c) && c_w != 10'd0 && c_h != 11'd0 && n_fits;
+        f_en   <= on && c_ctrl[0] && (c_ctrl[3:1] == 3'd1 || fmt2_c) && c_w != 11'd0 && c_h != 11'd0 && n_fits;
         f_fmt2 <= fmt2_c;
         f_two  <= two_n;
         f_w    <= c_w;
@@ -168,15 +168,20 @@ module av_rgb #(
     // an exact 2:1 source, the 50 Hz menu, steps 2 every row as before)
     reg  [11:0] vacc = 12'd0;
     wire [11:0] vt   = vacc + {1'b0, f_h} - {2'b00, f_rows, 1'b0};
-    wire        k3   = f_two && (vt >= {3'b000, f_rows});
+    // acorn26 (the Atari ST core's S20): 2 .. 5 source lines a row (one more for every f_rows the accumulator still holds): 896 lines in 224 / 272 rows. The
+    // factors are registered: vacc changes once a line, they are used at the next line's request
+    wire [11:0] r1   = {3'b000, f_rows}, r2 = {2'b00, f_rows, 1'b0};
+    reg         x1 = 1'b0, x2 = 1'b0, x3 = 1'b0;
+    always @(posedge clk) begin x1 <= f_two && vt >= r1; x2 <= f_two && vt >= r2; x3 <= f_two && vt >= r2 + r1; end
+    wire [11:0] vsub = x3 ? r2 + r1 : x2 ? r2 : x1 ? r1 : 12'd0;
     always @(posedge clk) begin
         if (hc == 12'd1 && ly == 9'd3) begin la <= f_show; kk <= f_src0; vacc <= 12'd0; end
         else if (kk != 11'd0) begin la <= la + st16; kk <= kk - 11'd1; end
         if (hc == 12'd8 && f_en && (ly + 9'd1 >= VA0) && ln_in) begin
             a_rq_addr <= la; a_rq_stride <= f_stride; a_rq_n <= f_n; a_rq_two <= f_two; a_rq_pair <= ln[0];
             a_rq_tgl <= ~a_rq_tgl;
-            la <= la + (f_two ? {6'd0, f_stride[15:4], 1'b0} : st16) + (k3 ? st16 : 23'd0);
-            if (f_two) vacc <= k3 ? vt - {3'b000, f_rows} : vt;
+            la <= la + (f_two ? {6'd0, f_stride[15:4], 1'b0} : st16) + (x3 ? {st16[25:4], 1'b0} + st16 : x2 ? {st16[25:4], 1'b0} : x1 ? st16 : 23'd0);
+            if (f_two) vacc <= vt - vsub;
         end
     end
     reg ok0 = 1'b0, ok1 = 1'b0;                          // pair 0 / 1 holds the line of the window line that reads it
@@ -186,9 +191,9 @@ module av_rgb #(
     end
 
     // ---- the line RAMs: pair x 128 words x 128 bit, write ui_clk, read clk every clock (A: the first line, B: the second line of a pair)
-    // T259 P6, the PET's copy: distributed, not block - the PET has no RAMB36 left (72 of 75 tiles after synthesis, T134 section 5, plus T216's)
-    (* ram_style = "distributed" *) reg [127:0] lba [0:(2 << AW) - 1];
-    (* ram_style = "distributed" *) reg [127:0] lbb [0:(2 << AW) - 1];
+    // acorn26: block RAM (the PET's copy: distributed, it has none left); written in ui_clk, read in clk, both ports registered as here
+    (* ram_style = "block" *) reg [127:0] lba [0:(2 << AW) - 1];
+    (* ram_style = "block" *) reg [127:0] lbb [0:(2 << AW) - 1];
     wire [AW:0] a_wi = {a_wa[8], a_wa[AW-1:0]};
     wire        a_wok = (a_wa[7:0] >> AW) == 8'd0;                  // a word past the RAM pair is dropped (n_fits keeps such a line off the screen)
     always @(posedge ui_clk) begin
@@ -198,15 +203,15 @@ module av_rgb #(
 
     // ---- the window: the phase accumulator gives the source pixel of each sys_clk
     reg        h_on = 1'b0, l_ok = 1'b0, row_pair = 1'b0;
-    reg [9:0]  pidx = 10'd0;
+    reg [10:0] pidx = 11'd0;
     reg [11:0] hacc = 12'd0, hcnt = 12'd0;
     wire       row_on = act_l && f_en && (lv >= f_top) && (lv < f_top + f_rows);
-    wire [11:0] hsum = hacc + {2'b00, f_w};
+    wire [11:0] hsum = hacc + {1'b0, f_w};
     always @(posedge clk) begin
         if (hc == HA0 - 12'd1) begin
-            h_on <= row_on; l_ok <= lv[0] ? ok1 : ok0; row_pair <= lv[0]; pidx <= 10'd0; hacc <= 12'd0; hcnt <= NW - 12'd1;
+            h_on <= row_on; l_ok <= lv[0] ? ok1 : ok0; row_pair <= lv[0]; pidx <= 11'd0; hacc <= 12'd0; hcnt <= NW - 12'd1;
         end else if (h_on) begin
-            if (hsum >= NW) begin hacc <= hsum - NW; pidx <= pidx + 10'd1; end
+            if (hsum >= NW) begin hacc <= hsum - NW; pidx <= pidx + 11'd1; end
             else hacc <= hsum;
             if (hcnt == 12'd0) h_on <= 1'b0; else hcnt <= hcnt - 12'd1;
         end
@@ -216,7 +221,7 @@ module av_rgb #(
     reg [127:0] qa, qb;
     reg [2:0]   lane1 = 3'd0;
     reg         two1 = 1'b0, fm1 = 1'b0;
-    wire [7:0]  rd_w = f_fmt2 ? pidx[9:2] : {1'b0, pidx[9:3]};      // the word of the shown pixel
+    wire [7:0]  rd_w = f_fmt2 ? pidx[9:2] : pidx[10:3];      // the word of the shown pixel
     reg [1:0]   on_p = 2'd0;
     always @(posedge clk) begin
         qa    <= lba[{row_pair, rd_w[AW-1:0]}];

@@ -491,7 +491,7 @@ module layer2_acorn26 (
 
     // ---------------------------------------------------------------- the raster the host's scaler locks to
     // Colour 0, not tied to the picture, never stops. Its line count sets the outputs' rate (av_rgb.v: 60 Hz below 288 lines, MultiCore T259 D38).
-    // As the SNES and the Vectrex (vectrex-trx64u-dev 44ea318): the System Mode stays PAL (sys_clk 31.5278 MHz, the HDMI synthesizer's reference: the app
+    // As the SNES and the Vectrex (vectrex-trx64u): the System Mode stays PAL (sys_clk 31.5278 MHz, the HDMI synthesizer's reference: the app
     // never writes C64_VIDEOFORMAT); "Video system" only asks the host for the 50 / 60 Hz HDMI row (picture_set_system) and sets VMODE b0 here.
     // 60 Hz: 501 x 263 dots of 4 sys_clk = 2004 x 263 sys_clk = 59.82 Hz (av_rgb.v's HT4 2004 for s60 at vmode 0); 50 Hz: 504 x 312 = 50.12 Hz (HT4 2016).
     // vmode_sys (the host's System Mode) is not used any more.

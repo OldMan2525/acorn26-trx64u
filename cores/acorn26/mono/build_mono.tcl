@@ -186,6 +186,10 @@ foreach ln [split [read $fh] "\n"] {
 }
 close $fh
 report_timing_summary -max_paths 5 -file $bdir/timing.rpt
+# the worst paths into the log too: the timing of this design is tight (D40)
+foreach p [get_timing_paths -setup -max_paths 6 -nworst 1 -unique_pins] {
+  puts "=== acorn26 path [get_property SLACK $p] ns [get_property ENDPOINT_CLOCK $p] levels [get_property LOGIC_LEVELS $p]: [get_property STARTPOINT_PIN $p] -> [get_property ENDPOINT_PIN $p]"
+}
 report_route_status -file $bdir/route_status.rpt
 report_design_analysis -congestion -file $bdir/congestion.rpt
 puts "=== T164 mono: reports written"

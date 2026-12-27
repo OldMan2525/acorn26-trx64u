@@ -1,12 +1,13 @@
 Copy of the host files cores/acorn26/mono/build_mono.tcl reads, made by cores/acorn26/tools/gen_mono.py (overlay layout: the copy is regenerated from the
 MultiCore tree it is built in, so a host fix in that tree reaches this core by running the script again).
-It is a copy of cores/pet/mono/host/ of that tree (host 0.3.7) plus these edits:
+It is a copy of cores/pet/mono/host/ of the tag v0.3.7 (MultiCore 0.3.8 has no PET; the host files are the same there) plus these edits:
 - overlay.v: the two $readmemh paths point into this folder (mem/).
-- pix_layer.v (D7): RGB565 source pictures up to 1152 wide (was 960; the 32-bit format keeps 960): width counters 11 bit, the nearest line slots
-  use all their 256 words, vertical smoothing only up to 1024 wide. av_rgb.v is unchanged: a line over 1024 pixels leaves the A/V port black (its n_fits).
+- pix_layer.v: RGB565 source pictures up to 1152 wide (D7); a write of PX_FRONT drops an armed flip; the DDR2 line fetcher is tools/host_edits/pix_fetch.v
+  (from the Vectrex core), with v_first through hdmi_out.v and top.v into ddr2_port.v (mig_arb).
+- av_rgb.v, hdmi_out.v: A/V lines up to 1152 pixels, 2 .. 5 source lines a row, line RAMs in block RAM (AW 8).
 - bootrom_pkg.vhd: replaced by host/bootrom_core_pkg.vhd of that tree (blob 886c4cff07, the large cores' boot ROM; the PET copy's fbd3547c is the host's
   fast-start ROM, which hangs a core started with Core program = Flash: T320, MultiCore #392).
-The T259 A/V port (av_rgb.v, AVID_* ports in top.v, av_v60 from layer 2 = layer2_extra in mono/core.toml) is the PET copy's, unchanged; layer2_acorn26.v drives
+The T259 A/V port (AVID_* ports in top.v, av_v60 from layer 2) is the PET copy's; layer2_acorn26.v drives
 av_v60 from VMODE b0 (the app's "Video system").
 
 --- the PET copy's FROM ---

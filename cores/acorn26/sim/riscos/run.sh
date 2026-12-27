@@ -2,7 +2,7 @@
 # D35: boots a RISC OS ROM of yours on this core's RTL (Verilator). Usage: sim/riscos/run.sh <rom> <work dir>; <rom> is never copied into the repo.
 # In the work dir, all optional: fd0.adf, fd1.adf (written to!), hd0.hdf, ide.rom (16384 bytes), ram.bin (4 MB: the RAM at power up, else random), cmos.hex (256 bytes; made from the app's defaults when missing).
 # Commands go to <work dir>/cmd.fifo, one per line; progress is in e.txt, the floppy commands and sectors in log.txt. About 60 s per second of machine time (80 with a hard disk); the desktop is there after 10 to 14 s.
-#   mount | mount0 | eject | reset (10 ms) | ms:N | F12 | type:cat :0~ (~ = RETURN) | keys:a,b (C64 matrix numbers) | mouse:dx,dy,n (dy > 0 = down) | btn:1 / 4 / 0 (Select, Menu, up) | dump:file | fork:dir | quit
+#   mount | mount0 | eject | reset (10 ms) | ms:N | F12 | type:cat :0~ (~ = RETURN) | keys:a,b (C64 matrix numbers) | mouse:dx,dy,n (dy > 0 = down) | btn:1 / 4 / 0 (Select, Menu, up) | dump:file (the RAM) | shot:file.ppm (what the frame writer put into the DDR2) | fork:dir | quit
 # fork:dir goes on in <work dir>/dir (needs its own cmd.fifo and images): boot once, try many things. Example: printf 'mount\nms:14000\nF12\nms:400\ntype:cat :0~\nms:2500\ndump:a.bin\n' > cmd.fifo; screen.py a.bin a.png
 # SLOW=60 run.sh ...: the DDR2 answers after 12 to 72 clocks instead of 8. log.txt: "STALE" = a cached read that was not the last value written there.
 set -e

@@ -3,19 +3,23 @@
 
   python3 cores/acorn26/tools/gen_mono.py [--ref ~/TRX64U-MultiCore] [--check]
 
-Reads (read only) <ref>/cores/pet/mono/host and writes cores/acorn26/mono/host: Alex's rule 'Copies instead' (tools/check_large_copies.py), so a host fix
-reaches this core by regenerating the copy from a newer tree, then rebuilding. The copy = the PET copy (host 0.3.7 = 0.3.3 there: the T259 A/V port, T253 keyboard scan)
-plus TWO edits, the core boot ROM (bootrom_pkg.vhd = host/bootrom_core_pkg.vhd, T320), and the FROM file:
-  overlay.v   the two $readmemh paths point into cores/acorn26/mono/host/mem/ (the PET's own folder is not a source of this core)
-  pix_layer.v D7: source pictures up to 1152 wide in RGB565 (was 960): the width counters 11 bit, the nearest line slots use all their 256 words,
-              vertical smoothing only up to 1024 (its four slots of 128 words); the 32-bit format keeps its 960 (D7)
-  FROM        documents this
+Reads (read only) cores/pet/mono/host of the tag v0.3.7 in the git repository <ref> and writes cores/acorn26/mono/host: Alex's rule 'Copies instead'
+(tools/check_large_copies.py). MultiCore 0.3.8 has no PET any more (its cores live in repositories of their own), and none of the host files a large core
+copies changed from 0.3.7 to 0.3.8 (pix_layer, av_rgb, hdmi_out, top, overlay, the core boot ROM), so the copy stays the one of the tag v0.3.7 (D40).
+The copy plus these edits, the core boot ROM (bootrom_pkg.vhd = host/bootrom_core_pkg.vhd, T320), and the FROM file:
+  overlay.v    the two $readmemh paths point into cores/acorn26/mono/host/mem/ (the PET's own folder is not a source of this core)
+  pix_layer.v  D7: source pictures up to 1152 wide in RGB565 (was 960; mode 23, D41); a write of PX_FRONT drops a page flip that is still armed (the Atari ST
+               core's S20: else the old picture's buffer comes back under the new picture's geometry); the DDR2 line fetcher is tools/host_edits/pix_fetch.v
+               (the Vectrex core's: HDMI lines go before A/V lines word by word, so a 1152 wide picture is clean with the A/V port on)
+  av_rgb.v     lines up to 1152 pixels and 2 .. 5 source lines a row (896 lines on a TV); the line RAMs are block RAM (the PET had none left)
+  ddr2_port.v, hdmi_out.v, top.v   v_first: the core's engine port (e_*) waits while an HDMI line is read
+  FROM         documents this
 No hotkey mask edit: the T181 D2 mask (registers 0x60..0x6A) only hides keys from a core that reads the C64 keyboard matrix; this core takes its
 keys from the app (S4, D9), and the app's hotkeys work without it (as the PET's). The A/V standard is the PET's (av_v60 from layer 2 picks 50 or 60 Hz;
 layer2_acorn26.v drives it from VMODE b0, the app's "Video system").
-The edit must match EXACTLY once or the script stops. --check regenerates into a temp dir and diffs the whole folder against the tree.
+Every edit must match EXACTLY as often as said or the script stops. --check regenerates into a temp dir and diffs the whole folder against the tree.
 """
-import argparse, filecmp, hashlib, os, shutil, sys, tempfile
+import argparse, filecmp, hashlib, io, os, shutil, subprocess, sys, tarfile, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 A26 = os.path.normpath(os.path.join(HERE, ".."))
@@ -63,30 +67,111 @@ PIX_EDITS = [
 ]
 
 
-def edit_pix(t):
-    for old, new, n in PIX_EDITS:
+def edits(t, name, lst):
+    for old, new, n in lst:
         c = t.count(old)
         if c != n:
-            sys.exit("gen_mono: pix_layer.v: expected %d of %r, found %d" % (n, old, c))
+            sys.exit("gen_mono: %s: expected %d of %r, found %d" % (name, n, old[:90], c))
         t = t.replace(old, new)
     return t
 
 
-EDITS = {"overlay.v": edit_overlay, "pix_layer.v": edit_pix}
-BOOTROM_BLOB = "886c4cff07"   # git blob of host/bootrom_core_pkg.vhd (v0.3.4 .. v0.3.7)
+# a new shown buffer replaces a flip that is still armed (its tools/host_edits.py, S20)
+FLIP_EDITS = [
+    ("        if (p_front[2] != p_front[1]) c_front <= r_front;\n",
+     "        // acorn26 (the Atari ST core's S20): a new shown buffer replaces a flip that is still armed (and that flip counts as done, nobody waits for it)\n"
+     "        if (p_front[2] != p_front[1]) begin\n"
+     "            c_front <= r_front;\n"
+     "            if (flip_req) begin flip_req <= 1'b0; flip_tgl <= ~flip_tgl; flip_seen <= p_back[2]; end\n"
+     "        end\n", 1),
+    ("    output reg          v_urgent = 1'b0,\n",
+     "    output reg          v_urgent = 1'b0,\n"
+     "    output wire         v_first,                // acorn26 (Vectrex's fetcher): an HDMI line is being read (or an A/V request is late): before the engine too\n", 1),
+]
+FETCH_SHA = "e23bad522be35321"      # sha256 (first 16) of the PET copy's fetcher that tools/host_edits/pix_fetch.v replaces: another one stops the script
+
+
+def edit_pix(t):
+    t = edits(edits(t, "pix_layer.v", PIX_EDITS), "pix_layer.v", FLIP_EDITS)
+    a, b = "    reg        nxt = 1'b0, run = 1'b0;\n", "    // ======================= still capture (vclk)"
+    if t.count(a) != 1 or t.count(b) != 1:
+        sys.exit("gen_mono: pix_layer.v: the fetcher's first line matched %d times, its end %d times" % (t.count(a), t.count(b)))
+    i, j = t.index(a), t.index(b)
+    sha = hashlib.sha256(t[i:j].encode()).hexdigest()[:16]
+    if sha != FETCH_SHA:
+        sys.exit("gen_mono: pix_layer.v: the DDR2 fetcher is another one (sha256 %s, expected %s): compare it with tools/host_edits/pix_fetch.v" % (sha, FETCH_SHA))
+    return t[:i] + rd(os.path.join(HERE, "host_edits/pix_fetch.v")) + t[j:]
+
+
+# av_rgb.v: the Atari ST core's S20 edits (2 .. 5 lines a row, registered; wider lines), here up to 1152 pixels in format 1; the line RAMs in block RAM
+AV_EDITS = [
+    ("    reg [9:0]  c_w = 10'd0;\n", "    reg [10:0] c_w = 11'd0;                              // acorn26: up to 1152 (format 1)\n", 1),
+    ("c_w <= (r_w > 16'd960) ? 10'd960 : r_w[9:0];", "c_w <= (r_w > 16'd1152) ? 11'd1152 : r_w[10:0];", 1),
+    ("    reg [9:0]  f_w = 10'd0;\n", "    reg [10:0] f_w = 11'd0;\n", 1),
+    ("{1'b0, c_w[9:3]} + {7'd0, c_w[2:0] != 3'd0};\n", "c_w[10:3] + {7'd0, c_w[2:0] != 3'd0};\n", 1),
+    ("&& c_w != 10'd0 &&", "&& c_w != 11'd0 &&", 1),
+    ("    wire        k3   = f_two && (vt >= {3'b000, f_rows});\n",
+     "    // acorn26 (the Atari ST core's S20): 2 .. 5 source lines a row (one more for every f_rows the accumulator still holds): 896 lines in 224 / 272 rows. The\n"
+     "    // factors are registered: vacc changes once a line, they are used at the next line's request\n"
+     "    wire [11:0] r1   = {3'b000, f_rows}, r2 = {2'b00, f_rows, 1'b0};\n"
+     "    reg         x1 = 1'b0, x2 = 1'b0, x3 = 1'b0;\n"
+     "    always @(posedge clk) begin x1 <= f_two && vt >= r1; x2 <= f_two && vt >= r2; x3 <= f_two && vt >= r2 + r1; end\n"
+     "    wire [11:0] vsub = x3 ? r2 + r1 : x2 ? r2 : x1 ? r1 : 12'd0;\n", 1),
+    (" + (k3 ? st16 : 23'd0);\n", " + (x3 ? {st16[25:4], 1'b0} + st16 : x2 ? {st16[25:4], 1'b0} : x1 ? st16 : 23'd0);\n", 1),
+    ("if (f_two) vacc <= k3 ? vt - {3'b000, f_rows} : vt;", "if (f_two) vacc <= vt - vsub;", 1),
+    ("    reg [9:0]  pidx = 10'd0;\n", "    reg [10:0] pidx = 11'd0;\n", 1),
+    ("    wire [11:0] hsum = hacc + {2'b00, f_w};\n", "    wire [11:0] hsum = hacc + {1'b0, f_w};\n", 1),
+    ("pidx <= 10'd0; hacc", "pidx <= 11'd0; hacc", 1),
+    ("pidx <= pidx + 10'd1;", "pidx <= pidx + 11'd1;", 1),
+    ("f_fmt2 ? pidx[9:2] : {1'b0, pidx[9:3]};", "f_fmt2 ? pidx[9:2] : pidx[10:3];", 1),
+    ("    (* ram_style = \"distributed\" *) reg [127:0] lba ", "    (* ram_style = \"block\" *) reg [127:0] lba ", 1),
+    ("    (* ram_style = \"distributed\" *) reg [127:0] lbb ", "    (* ram_style = \"block\" *) reg [127:0] lbb ", 1),
+    ("    // T259 P6, the PET's copy: distributed, not block - the PET has no RAMB36 left (72 of 75 tiles after synthesis, T134 section 5, plus T216's)\n",
+     "    // acorn26: block RAM (the PET's copy: distributed, it has none left); written in ui_clk, read in clk, both ports registered as here\n", 1),
+]
+HDMI_EDITS = [
+    ("    output wire        v_urgent,\n",
+     "    output wire        v_urgent,\n    output wire        v_first,             // acorn26: an HDMI line is being read, before the engine too (pix_layer.v)\n", 1),
+    (".v_rd_data_valid(v_rd_data_valid), .v_urgent(v_urgent),\n", ".v_rd_data_valid(v_rd_data_valid), .v_urgent(v_urgent), .v_first(v_first),\n", 1),
+    ("    av_rgb #(.AW(7)) avr (\n", "    av_rgb #(.AW(8)) avr (              // acorn26: lines of up to 256 words\n", 1),
+]
+TOP_EDITS = [
+    ("    wire         v_en, v_rdy, v_wdf_wren, v_rd_valid, v_urgent;\n", "    wire         v_en, v_rdy, v_wdf_wren, v_rd_valid, v_urgent, v_first;\n", 1),
+    ("        .v_urgent(v_urgent),\n", "        .v_urgent(v_urgent), .v_first(v_first),\n", 1),
+    (".v_rd_data_valid(v_rd_valid), .v_urgent(v_urgent),\n", ".v_rd_data_valid(v_rd_valid), .v_urgent(v_urgent), .v_first(v_first),\n", 1),
+]
+# mig_arb: v_first holds the core's engine back while an HDMI line is read, also in the clocks the video client waits for room, so no write splits the burst
+PORT_EDITS = [
+    ("    input  wire         v_urgent,           // before the pair, not only in turn\n",
+     "    input  wire         v_urgent,           // before the pair, not only in turn\n    input  wire         v_first,            // acorn26 (Vectrex): before the engine\n", 1),
+    ("e_en && !(v_ok && v_urgent);", "e_en && !(v_en && v_first);", 1),
+]
+
+EDITS = {"overlay.v": edit_overlay, "pix_layer.v": edit_pix, "av_rgb.v": lambda t: edits(t, "av_rgb.v", AV_EDITS),
+         "hdmi_out.v": lambda t: edits(t, "hdmi_out.v", HDMI_EDITS), "top.v": lambda t: edits(t, "top.v", TOP_EDITS),
+         "ddr2_port.v": lambda t: edits(t, "ddr2_port.v", PORT_EDITS)}
+PET_TAG = "v0.3.7"            # the last MultiCore release with the PET in its tree
+PET_TREE = "6b50cd7f0333cc9734b260867557494ec17af8a7"   # its git tree id
+BOOTROM_BLOB = "886c4cff07"   # git blob of host/bootrom_core_pkg.vhd (v0.3.4 .. v0.3.8)
 
 
 def build(ref, out):
-    src = os.path.join(ref, "cores/pet/mono/host")
-    if not os.path.isdir(src):
-        sys.exit("gen_mono: %s not found (--ref must be a TRX64U-MultiCore tree)" % src)
+    g = ["git", "-C", ref]
+    tree = subprocess.run(g + ["rev-parse", "-q", "--verify", PET_TAG + ":cores/pet/mono/host"], capture_output=True, text=True).stdout.strip()
+    if not tree:
+        sys.exit("gen_mono: %s has no tag %s with cores/pet (--ref must be a TRX64U-MultiCore clone; git fetch --no-tags upstream tag %s)" % (ref, PET_TAG, PET_TAG))
+    if tree != PET_TREE:
+        sys.exit("gen_mono: cores/pet/mono/host of %s is tree %s, not %s: the tag moved?" % (PET_TAG, tree, PET_TREE))
+    tmp = tempfile.mkdtemp()
+    tarfile.open(fileobj=io.BytesIO(subprocess.run(g + ["archive", PET_TAG, "cores/pet/mono/host"], capture_output=True, check=True).stdout)).extractall(tmp)
+    src = os.path.join(tmp, "cores/pet/mono/host")
     dst = os.path.join(out, "mono/host")
     if os.path.isdir(dst):
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
     for name, fn in EDITS.items():
         wr(os.path.join(dst, name), fn(rd(os.path.join(src, name))))
-    # The boot ROM (notes/large-core-60hz-menu-recipe.md of rix-multicore-management, T320 / MultiCore #392): the PET copy carries the host's fast-start ROM
+    # The boot ROM (T320 / MultiCore #392): the PET copy carries the host's fast-start ROM
     # (blob fbd3547c), which takes the FTST marker of "Core program = Flash" for a failed fast start and waits for JTAG. A core takes host/bootrom_core_pkg.vhd
     # (blob 886c4cff07, the VC-20's large-core ROM) as its bootrom_pkg.vhd, as cps1 does. Another blob stops the script: look before taking it.
     core_rom = os.path.join(ref, "host/bootrom_core_pkg.vhd")
@@ -104,16 +189,18 @@ def build(ref, out):
     frm = frm[:frm.index("Files:")] if "Files:" in frm else frm
     frm = ("Copy of the host files cores/acorn26/mono/build_mono.tcl reads, made by cores/acorn26/tools/gen_mono.py (overlay layout: the copy is regenerated from the\n"
            "MultiCore tree it is built in, so a host fix in that tree reaches this core by running the script again).\n"
-           "It is a copy of cores/pet/mono/host/ of that tree (host 0.3.7) plus these edits:\n"
+           "It is a copy of cores/pet/mono/host/ of the tag v0.3.7 (MultiCore 0.3.8 has no PET; the host files are the same there) plus these edits:\n"
            "- overlay.v: the two $readmemh paths point into this folder (mem/).\n"
-           "- pix_layer.v (D7): RGB565 source pictures up to 1152 wide (was 960; the 32-bit format keeps 960): width counters 11 bit, the nearest line slots\n"
-           "  use all their 256 words, vertical smoothing only up to 1024 wide. av_rgb.v is unchanged: a line over 1024 pixels leaves the A/V port black (its n_fits).\n"
+           "- pix_layer.v: RGB565 source pictures up to 1152 wide (D7); a write of PX_FRONT drops an armed flip; the DDR2 line fetcher is tools/host_edits/pix_fetch.v\n"
+           "  (from the Vectrex core), with v_first through hdmi_out.v and top.v into ddr2_port.v (mig_arb).\n"
+           "- av_rgb.v, hdmi_out.v: A/V lines up to 1152 pixels, 2 .. 5 source lines a row, line RAMs in block RAM (AW 8).\n"
            "- bootrom_pkg.vhd: replaced by host/bootrom_core_pkg.vhd of that tree (blob 886c4cff07, the large cores' boot ROM; the PET copy's fbd3547c is the host's\n"
            "  fast-start ROM, which hangs a core started with Core program = Flash: T320, MultiCore #392).\n"
-           "The T259 A/V port (av_rgb.v, AVID_* ports in top.v, av_v60 from layer 2 = layer2_extra in mono/core.toml) is the PET copy's, unchanged; layer2_acorn26.v drives\n"
+           "The T259 A/V port (AVID_* ports in top.v, av_v60 from layer 2) is the PET copy's; layer2_acorn26.v drives\n"
            "av_v60 from VMODE b0 (the app's \"Video system\").\n\n"
            "--- the PET copy's FROM ---\n" + frm + "Files:\n" + "\n".join(files) + "\n")
     wr(os.path.join(dst, "FROM"), frm)
+    shutil.rmtree(tmp)
     return files
 
 

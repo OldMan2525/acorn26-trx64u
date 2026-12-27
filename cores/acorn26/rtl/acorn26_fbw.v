@@ -10,8 +10,11 @@
 //     the next frame. Readable as `geo` (app/gateware.toml vid.geom).
 //   - doubling: a picture of at most LINES / 2 lines (the TV modes, 256 lines) is written with every line twice (rows 2k, 2k + 1); a picture of at most
 //     COLS / 2 pixels (the 320-wide modes) with every pixel twice. So mode 12 (640 x 256) becomes 640 x 512, mode 13 (320 x 256) 640 x 512.
-//   - halving (D26): a picture wider than COLS keeps every other pixel (mode 23: dots 0 and 2 of every four), one taller than LINES every other line
-//     (the even ones). So 800 x 600 becomes 400 x 300, mode 23 (1152 x 896) 576 x 448. A picture between the two is written 1:1 (mode 27, 640 x 480).
+//   - halving (D26): a picture wider than COLS keeps every other pixel, one taller than LINES every other line
+//     (the even ones). So 800 x 600 becomes 400 x 300. A picture between the two is written 1:1 (mode 27, 640 x 480).
+//   - mode 23 at full size (D41): a frame that starts with `mono` high goes 1:1 into a picture of its own, COLS2 x LINES2 (1152 x 896) at BASE2, one buffer: no
+//     halving. The even lines in one frame, the odd ones in the next: at full rate the writer, HDMI's and the A/V port's reads and the machine together ask for more than the
+//     DDR2 gives, and lines were lost (sim/dual). One buffer, so each line stands until it is written again (34 times a second). No `latest` / `seq` (the canvas's page flips stay out of it), only `frames` counts. The app shows it as the descriptor's [alt_video] while geo b31 is set.
 //   - mode 23 (mono = VIDC hires_mono): ONE dot per ce at ~96 MHz (D15); four dots are packed into one 4-pixel step, so the word logic moves at
 //     24 MHz there; the dot is black or white (the VIDC's monochrome DAC).
 //   - the picture's left edge is a whole 16-byte word (8 pixels): x offset = (COLS / 8 - words) / 2 words; a line that ends inside a word is padded
@@ -26,7 +29,10 @@
 `timescale 1ns / 1ps
 module acorn26_fbw #(
     parameter integer COLS = 640,
-    parameter integer LINES = 512
+    parameter integer LINES = 512,
+    parameter integer COLS2 = 1152,         // mode 23's own picture
+    parameter integer LINES2 = 896,
+    parameter [31:0]  BASE2 = 32'h02600000  // DDR2 byte address: above the machine's RAM and ROM (app/desc.toml [alt_video] fb_base)
 ) (
     input  wire         clk,                // clk_pix
     input  wire         rst,                // clk: the clock's own reset (not the machine's)
@@ -59,12 +65,12 @@ module acorn26_fbw #(
     output reg  [7:0]   seq = 8'd0,
     output reg  [31:0]  frames = 32'd0      // complete frames written
 );
-    localparam integer WORDS = COLS / 8;
+    localparam integer WORDS = COLS / 8, WORDS2 = COLS2 / 8;
     generate
-        if (COLS < 8 || COLS > 2040 || (COLS % 8) != 0) begin : bad_cols
+        if (COLS < 8 || COLS > 2040 || (COLS % 8) != 0 || COLS2 > 2040 || (COLS2 % 8) != 0) begin : bad_cols
             acorn26_fbw_COLS_is_not_supported cols_error ();
         end
-        if (LINES < 1 || LINES > 1023) begin : bad_lines
+        if (LINES < 1 || LINES > 1023 || LINES2 > 1023) begin : bad_lines
             acorn26_fbw_LINES_is_not_supported lines_error ();
         end
     endgenerate
@@ -84,6 +90,8 @@ module acorn26_fbw #(
     reg [2:0]   pk = 3'd0;
     reg [7:0]   grp = 8'd0;
     reg         half = 1'b0;
+    reg [7:0]   f_wlim = WORDS;            // words of a line of this frame's picture
+    reg         f_odd = 1'b0;              // mode 23: this frame writes the odd lines
     reg [1:0]   mcnt = 2'd0;
     reg [2:0]   mnib = 3'd0;               // the line's last three dots, the oldest in bit 0
     reg [1:0]   fcnt = 2'd0;
@@ -95,33 +103,47 @@ module acorn26_fbw #(
     reg [1:0]   c_wb = 2'd0;                // the frame's buffer
     reg [9:0]   c_top = 10'd0, c_cap = 10'd0;
     reg [7:0]   c_xw0 = 8'd0;
-    reg         c_dblv = 1'b0;
+    reg         c_dblv = 1'b0, c_big = 1'b0;
     wire        done_tgl, ack_tgl;
     (* ASYNC_REG = "TRUE" *) reg [1:0] done_s = 2'b00, ack_s = 2'b00;
 
-    // the next frame's layout from the last frame's geometry (combinational, used at the accept)
-    wire        n_dblv = geo_h != 10'd0 && geo_h <= (LINES / 2);
-    wire        n_vdec = geo_h > LINES;
-    wire        n_dblh = !mono && geo_w != 11'd0 && geo_w <= (COLS / 2);
-    wire        n_hdec = geo_w > COLS;
-    wire [11:0] n_outw = n_dblh ? {geo_w, 1'b0} : n_hdec ? {2'b0, geo_w[10:1]} : {1'b0, geo_w};
-    wire [11:0] n_outc = (geo_w == 11'd0 || n_outw > COLS) ? COLS : n_outw;
+    // the next frame's layout from the last frame's geometry. In two registered steps: the geometry changes at vs, the first line comes a vertical blanking later
+    // (at least a line; the bench has 8), so the accept finds them settled.
+    reg         mono_q = 1'b0, n_dblv = 1'b0, n_vdec = 1'b0, n_dblh = 1'b0, n_hdec = 1'b0;
+    reg [11:0]  n_outc = COLS;
+    reg [9:0]   n_cap = LINES;
+    reg [7:0]   n_xw0 = 8'd0, n_wlim = WORDS;
+    reg [9:0]   n_top = 10'd0;
+    wire [11:0] n_outw = geo_w <= (COLS / 2) ? {geo_w, 1'b0} : geo_w > COLS ? {2'b0, geo_w[10:1]} : {1'b0, geo_w};
+    wire        n_dv = geo_h != 10'd0 && geo_h <= (LINES / 2);
+    wire [9:0]  n_lmax = n_dv ? (LINES >> 1) : LINES;
+    wire [9:0]  n_hin = geo_h > LINES ? {1'b0, geo_h[9:1]} + geo_h[0] : geo_h;   // source lines kept
     wire [8:0]  n_words = n_outc[11:3] + (n_outc[2:0] != 3'd0);
-    wire [8:0]  n_xw0 = (WORDS - n_words) >> 1;
-    wire [9:0]  n_lmax = n_dblv ? (LINES >> 1) : LINES;
-    wire [9:0]  n_hin = n_vdec ? {1'b0, geo_h[9:1]} + geo_h[0] : geo_h;     // source lines kept
-    wire [9:0]  n_cap = (geo_h == 10'd0 || n_hin > n_lmax) ? n_lmax : n_hin;
     wire [10:0] n_rows = n_dblv ? {n_cap, 1'b0} : {1'b0, n_cap};
-    wire [10:0] n_top = (LINES - n_rows) >> 1;
+    wire [8:0]  n_xw = (WORDS - n_words) >> 1;
+    wire [10:0] n_tp = (LINES - n_rows) >> 1;
+    always @(posedge clk) begin
+        mono_q <= mono;
+        n_dblv <= !mono_q && n_dv;
+        n_vdec <= !mono_q && geo_h > LINES;
+        n_dblh <= !mono_q && geo_w != 11'd0 && geo_w <= (COLS / 2);
+        n_hdec <= !mono_q && geo_w > COLS;
+        n_outc <= (geo_w == 11'd0 || n_outw > COLS) ? COLS : n_outw;
+        n_cap  <= mono_q ? ((geo_h == 10'd0 || geo_h > LINES2) ? LINES2 : geo_h) : (geo_h == 10'd0 || n_hin > n_lmax) ? n_lmax : n_hin;
+        n_wlim <= mono_q ? WORDS2 : WORDS;
+        n_xw0  <= mono_q ? 8'd0 : n_xw[7:0];
+        n_top  <= mono_q ? 10'd0 : n_tp[9:0];
+    end
 
     // A line start decides in its own clock (its first dot may come with it): *_c are this clock's values.
     wire        l_start = en_rise & ~vs_rise;
     wire        accept = l_start && lk == 10'd0 && !cap_frame && !hold && done_s[1] == acc_tgl;
-    wire        lk_keep = f_vdec ? (!lk[0] && lk[9:1] < f_cap) : lk < f_cap;      // halved lines: only the even ones
-    wire        cap_c = l_start ? (accept || (cap_frame && lk_keep)) : cap_line;
-    wire        mono_c = accept ? mono : f_mono;
+    wire        lk_keep = f_mono ? (lk[0] == f_odd && lk < f_cap) : f_vdec ? (!lk[0] && lk[9:1] < f_cap) : lk < f_cap;      // halved lines: only the even ones
+    wire        cap_c = l_start ? ((accept && !(mono_q && !f_odd)) || (cap_frame && lk_keep)) : cap_line;      // (accept: f_odd turns now, line 0 belongs to an even frame)
+    wire        mono_c = accept ? mono_q : f_mono;
     wire        hdec_c = accept ? n_hdec : f_hdec;
-    wire [2:0]  k = mono_c ? (hdec_c ? 3'd2 : 3'd4) : (accept ? n_dblh : f_dblh) ? 3'd2 : 3'd1;
+    wire [7:0]  wlim_c = accept ? n_wlim : f_wlim;
+    wire [2:0]  k = mono_c ? 3'd4 : (accept ? n_dblh : f_dblh) ? 3'd2 : 3'd1;
     wire        hph_c = l_start ? 1'b0 : hph;                                  // halved pixels: the step on every other pixel
     wire [2:0]  pk_c = l_start ? 3'd0 : pk;
     wire [7:0]  grp_c = l_start ? 8'd0 : grp;
@@ -130,7 +152,7 @@ module acorn26_fbw #(
     // one step: k pixels into slots pk .. pk + k - 1 (k = 1, 2 or 4 from slot 0 of a line: no step crosses a word)
     wire        dot_in = ce & en & cap_c & mono_c;
     wire        px_in = ce & en & cap_c & ~mono_c;
-    wire        step = ((dot_in && mcnt_c == 2'd3) || (px_in && !(hdec_c && hph_c))) && grp_c != WORDS;
+    wire        step = ((dot_in && mcnt_c == 2'd3) || (px_in && !(hdec_c && hph_c))) && grp_c != wlim_c;
     wire [3:0]  dots4 = {mono_dot, mnib};               // bit 0 the leftmost dot
     reg [127:0] nacc;
     integer     i;
@@ -138,12 +160,12 @@ module acorn26_fbw #(
         nacc = acc_c;
         for (i = 0; i < 8; i = i + 1)
             if (i >= pk_c && i < pk_c + k)
-                nacc[16*i +: 16] = mono_c ? (dots4[hdec_c ? 2 * (i - pk_c) : i - pk_c] ? 16'hFFFF : 16'h0000) : rgb565;
+                nacc[16*i +: 16] = mono_c ? (dots4[i - pk_c] ? 16'hFFFF : 16'h0000) : rgb565;
     end
     wire        word_full = ({1'b0, pk_c} + {1'b0, k}) == 4'd8;
     // The line buffer has ONE write port (Vivado maps a RAM to block RAM only with one write statement; two made it 64 Kbit of flip-flops): a whole word
     // during the line, or the part word when the line ends (never in the same clock: a step needs en, a line end has en low).
-    wire        lb_flush = en_fall && cap_line && pk != 3'd0 && grp != WORDS;
+    wire        lb_flush = en_fall && cap_line && pk != 3'd0 && grp != f_wlim;
     wire        lb_we = (step && word_full) || lb_flush;
     wire [8:0]  lb_wa = {half, lb_flush ? grp : grp_c};
     wire [127:0] lb_wd = lb_flush ? acc : nacc;
@@ -164,10 +186,11 @@ module acorn26_fbw #(
             if (accept) begin
                 cap_frame <= 1'b1;
                 acc_tgl <= ~acc_tgl;
-                f_mono <= mono; f_dblh <= n_dblh; f_cap <= n_cap; f_hdec <= n_hdec; f_vdec <= n_vdec;
-                c_wb <= fcnt; fcnt <= fcnt + 2'd1;
-                c_top <= n_top[9:0]; c_cap <= n_cap; c_xw0 <= n_xw0[7:0]; c_dblv <= n_dblv;
-                geo <= {mono, n_dblv, n_dblh, n_hdec, n_vdec, 1'b0, geo_h, 5'd0, geo_w};
+                f_mono <= mono_q; f_wlim <= n_wlim; c_big <= mono_q; f_dblh <= n_dblh; f_cap <= n_cap; f_hdec <= n_hdec; f_vdec <= n_vdec;
+                if (!mono_q) begin c_wb <= fcnt; fcnt <= fcnt + 2'd1; end
+                f_odd <= ~f_odd;
+                c_top <= n_top; c_cap <= n_cap; c_xw0 <= n_xw0; c_dblv <= n_dblv;
+                geo <= {mono_q, n_dblv, n_dblh, n_hdec, n_vdec, 1'b0, geo_h, 5'd0, geo_w};
             end else if (lk == 10'd0 && !cap_frame) skipped <= skipped + 16'd1;
         end
         // mode 23: four dots make a step
@@ -188,7 +211,7 @@ module acorn26_fbw #(
                 if (ack_s[1] != ln_tgl) overruns <= overruns + 16'd1;
                 else begin
                     ln_tgl <= ~ln_tgl; ln_row <= f_vdec ? {1'b0, lk[9:1]} : lk; ln_half <= half;
-                    ln_words <= grp + ((pk != 3'd0 && grp != WORDS) ? 8'd1 : 8'd0);
+                    ln_words <= grp + ((pk != 3'd0 && grp != f_wlim) ? 8'd1 : 8'd0);
                     half <= ~half;
                 end
             end
@@ -218,7 +241,9 @@ module acorn26_fbw #(
     reg [9:0]   u_top = 10'd0;
     reg [10:0]  u_pend = 11'd0;              // first row after the picture
     reg [7:0]   u_xw0 = 8'd0;
-    reg         u_dblv = 1'b0;
+    reg         u_dblv = 1'b0, u_big = 1'b0;
+    reg [7:0]   u_wlast = WORDS - 1;
+    reg [10:0]  u_lines = LINES;
     reg [10:0]  brow = 11'd0;                // next black row to look at
     reg [26:0]  buf_w = 27'd0;
     // the row being written
@@ -238,7 +263,7 @@ module acorn26_fbw #(
     assign e_wdf_mask = 16'h0000;
     assign e_wdf_wren = e_en & (e_cmd == 3'b000);
     wire [10:0] l_row = {1'b0, u_top} + (u_dblv ? {ln_row, 1'b0} : {1'b0, ln_row});
-    wire        blank_due = active && brow < LINES;
+    wire        blank_due = active && brow < u_lines;
     wire        brow_pic = brow >= {1'b0, u_top} && brow < u_pend;
 
     always @(posedge ui_clk) lb_q <= lb[rd_a];
@@ -253,8 +278,9 @@ module acorn26_fbw #(
         if (acc_u[2] != acc_u[1]) begin
             active <= 1'b1; ended <= 1'b0; brow <= 11'd0;
             u_wb <= c_wb; u_top <= c_top; u_xw0 <= c_xw0; u_dblv <= c_dblv;
+            u_big <= c_big; u_wlast <= c_big ? WORDS2 - 1 : WORDS - 1; u_lines <= c_big ? LINES2 : LINES;
             u_pend <= {1'b0, c_top} + (c_dblv ? {c_cap, 1'b0} : {1'b0, c_cap});
-            buf_w <= base_w + (c_wb == 2'd0 ? 27'd0 : c_wb == 2'd1 ? stride_w : c_wb == 2'd2 ? {stride_w[25:0], 1'b0} : {stride_w[25:0], 1'b0} + stride_w);
+            buf_w <= c_big ? BASE2[27:1] : base_w + (c_wb == 2'd0 ? 27'd0 : c_wb == 2'd1 ? stride_w : c_wb == 2'd2 ? {stride_w[25:0], 1'b0} : {stride_w[25:0], 1'b0} + stride_w);
         end
         if (end_u[2] != end_u[1]) ended <= 1'b1;
         if (ln_u[2] != ln_u[1]) lpend <= 1'b1;
@@ -267,21 +293,20 @@ module acorn26_fbw #(
                 lpend <= 1'b0;
                 r_line <= 1'b1; r_second <= 1'b0; r_half <= ln_half; r_words <= ln_words;
                 r_row <= l_row;
-                if (l_row < LINES) us <= U_ROW;
+                if (l_row < u_lines) us <= U_ROW;
                 else a_tgl <= ln_u[2];
             end else if (blank_due) begin                        // a black row, in the time the lines leave
                 brow <= brow + 11'd1;
                 if (!brow_pic) begin r_line <= 1'b0; r_row <= brow; us <= U_ROW; end
             end else if (active && ended && a_tgl == ln_u[2]) begin   // complete: publish it
                 active <= 1'b0;
-                latest <= {1'b1, 5'd0, u_wb};
-                seq <= seq + 8'd1;
+                if (!u_big) begin latest <= {1'b1, 5'd0, u_wb}; seq <= seq + 8'd1; end
                 frames <= frames + 32'd1;
                 d_tgl <= ~d_tgl;
             end
         end
         U_ROW: begin
-            row_w <= {16'd0, r_row} * COLS;
+            row_w <= u_big ? {16'd0, r_row} * COLS2 : {16'd0, r_row} * COLS;
             w <= 8'd0;
             rd_a <= {r_half, 8'd0 - u_xw0};
             us <= U_PRE;
@@ -297,8 +322,8 @@ module acorn26_fbw #(
         end
         U_PUT: if (e_rdy) begin
             e_en <= 1'b0;
-            if (w == WORDS - 1) begin
-                if (r_line && u_dblv && !r_second && r_row + 11'd1 < LINES) begin
+            if (w == u_wlast) begin
+                if (r_line && u_dblv && !r_second && r_row + 11'd1 < u_lines) begin
                     r_second <= 1'b1; r_row <= r_row + 11'd1; us <= U_ROW;
                 end else begin
                     if (r_line) a_tgl <= ln_u[2];

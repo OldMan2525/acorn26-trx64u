@@ -16,6 +16,10 @@ static FILE*im[2]; static FILE*hd; static uint8_t buf[512]; static int st,cnt,wr
 static int slow; static uint32_t rs=12345; static uint32_t rnd(){rs^=rs<<13;rs^=rs>>17;rs^=rs<<5;return rs;}
 // the checker: a cached read of logical RAM must give what the CPU wrote there last (the shadow is dropped at a cache flush and when MEMC is written)
 static uint32_t shv[1<<23]; static uint32_t shg[1<<23]; static uint32_t gen=1; static int bad;
+static uint8_t vmem[0x1000000];      // DDR2 0x01800000 on: what the frame writer wrote
+// the picture the layer would show, as a PPM: the canvas's buffer 0, or mode 23's own picture
+static void shot(const char*n){ bool big=t->geo>>31; int w=big?1152:640,h=big?896:512; const uint8_t*p=vmem+(big?0xE00000:0); FILE*f=fopen(n,"wb"); fprintf(f,"P6 %d %d 255\n",w,h);
+ for(int i=0;i<w*h;i++){int c=p[2*i]|p[2*i+1]<<8;fputc((c>>11)*255/31,f);fputc((c>>5&63)*255/63,f);fputc((c&31)*255/31,f);} fclose(f); fprintf(stderr,"geo %08X, frames %u\n",t->geo,t->vframes); }
 static void check(){ if(t->ck_flush)gen++; if(!t->ck_v)return; uint32_t a=t->ck_a&0x3ffffff; if(a>=0x3600000&&t->ck_we){gen++;return;} if(a>=0x2000000)return; uint32_t i=a>>2;
  if(t->ck_we){uint32_t m=0;for(int b=0;b<4;b++)if(t->ck_be>>b&1)m|=255u<<8*b; if(m==0xffffffffu||shg[i]==gen){shv[i]=(shg[i]==gen?shv[i]&~m:0)|(t->ck_w&m);shg[i]=gen;}}
  else if(shg[i]!=gen){shv[i]=t->ck_r;shg[i]=gen;} else if(shv[i]!=t->ck_r){ if(bad++<400){fprintf(lg,"%.4f ms STALE %07X read %08X, last written %08X, cached %d\n",cyc/42000.,a,t->ck_r,shv[i],t->ck_c);fflush(lg);} shv[i]=t->ck_r; } }
@@ -26,6 +30,7 @@ static void one(){ t->c_rd_valid=0; if(!q.empty()&&q.front().due<=cyc){memcpy(&t
  case 1: if(!--cnt){(ishd?t->hd_ack:t->sd_ack)=1;st=2;cnt=20;}break; case 2: if(!--cnt){st=3;cnt=0;t->sd_buff_addr=0;}break;
  case 3:{int k=cnt>>2,ph=cnt&3;t->sd_buff_addr=k; if(!wrd){t->sd_buff_dout=buf[2*k]|buf[2*k+1]<<8;t->sd_buff_wr=ph==2;}else if(ph==3){int v=ishd?t->hd_din:t->sd_buff_din;buf[2*k]=v;buf[2*k+1]=v>>8;} if(++cnt==1024){st=4;cnt=8;}}break;
  case 4: if(!--cnt){t->sd_ack=0;t->hd_ack=0;st=5;cnt=64;FILE*f=ishd?hd:im[un];if(wrd&&f){fseek(f,pos,0);fwrite(buf,1,512,f);fflush(f);}}break; case 5: if(!--cnt)st=0;break;}
+ if(t->fw_en){ uint32_t a=t->fw_a*2u-0x01800000u; if(a<sizeof vmem-15)memcpy(vmem+a,&t->fw_d[0],16); }
  check(); t->clk=1; t->eval(); t->clk=0; t->eval(); cyc++;
  if(t->fdt_we){uint32_t e=t->fdt_d; if((e>>28)==1||(e>>28)==3)if(!((e>>28)==1&&((e>>12)&3)==3))fprintf(lg,"%.2f ms %s %02X\n",cyc/42000.,(e>>28)==3?"latchA":((e>>12)&3)==0?"CMD":((e>>12)&3)==1?"trk":"sec",e>>20&255),fflush(lg);} }
 static void ms(double n){uint64_t e=cyc+(uint64_t)(n*42000);while(cyc<e)one();}
@@ -41,6 +46,6 @@ int main(int c,char**v){ Verilated::commandArgs(c,v); t=new Vrostop; lg=fopen("l
  FILE*cf=fopen("cmd.fifo","r+"); char ln[400]; while(fgets(ln,400,cf)){ std::string a=ln; while(!a.empty()&&(a.back()=='\n'))a.pop_back(); if(a=="quit")break; time_t w=time(0); if(a.rfind("ms:",0)==0){ double n=atof(a.c_str()+3); for(double k=0;k<n;k+=500){ms(500);} } else if(a=="reset"){t->rst=1;for(int k=0;k<420000;k++)one();t->rst=0;} else if(a=="F12")press({61,3}); else if(a.rfind("type:",0)==0)typ(a.c_str()+5); else if(a.rfind("keys:",0)==0){std::vector<int>k;for(char*p=strtok(ln+5,",");p;p=strtok(0,","))k.push_back(atoi(p));press(k);} else if(a.rfind("mouse:",0)==0){int x,y,n;sscanf(ln+6,"%d,%d,%d",&x,&y,&n);for(int j=0;j<n;j++){t->m_dx=x;t->m_dy=y;t->m_tgl=!t->m_tgl;ms(20);}} else if(a.rfind("fork:",0)==0){ // the child goes on in directory a[5..] with its own fifo, log and images
     fflush(0); if(fork()==0){ if(chdir(a.c_str()+5)){perror("cd");_exit(1);} fclose(cf); cf=fopen("cmd.fifo","r+"); lg=fopen("log.txt","w"); (void)!freopen("e.txt","w",stderr); setvbuf(stderr,0,_IONBF,0); for(int d=0;d<2;d++){if(im[d])fclose(im[d]); im[d]=fopen(d?"fd1.adf":"fd0.adf","r+b");} if(hd){fclose(hd);hd=fopen("hd0.hdf","r+b");} } }
   else if(a=="eject"||a=="mount0"){ if(a=="mount0"){ if(im[0])fclose(im[0]); im[0]=fopen("fd0.adf","r+b"); } t->img_size=a=="eject"?0:819200; for(int k=0;k<8;k++)one(); t->img_mounted=1; t->clk=1;t->eval();t->clk=0;t->eval();cyc++; for(int k=0;k<4000;k++)one(); }
-  else if(a.rfind("btn:",0)==0){t->m_btn=atoi(ln+4);ms(60);} else if(a.rfind("dump:",0)==0)dump(a.c_str()+5);
+  else if(a.rfind("btn:",0)==0){t->m_btn=atoi(ln+4);ms(60);} else if(a.rfind("dump:",0)==0)dump(a.c_str()+5); else if(a.rfind("shot:",0)==0)shot(a.c_str()+5);
   else if(a=="mount"){for(int d=0;d<2;d++)if(im[d]){t->img_size=819200;for(int k=0;k<8;k++){t->img_mounted=0;one();} t->img_mounted=1<<d; t->eval(); /*held one clock*/ {t->clk=1;t->eval();t->clk=0;t->eval();cyc++;} for(int k=0;k<4000;k++)one();}}
   fprintf(stderr,"%s: at %.0f ms, %ld s\n",a.c_str(),cyc/42000.,(long)(time(0)-w)); } }

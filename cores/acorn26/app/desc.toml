@@ -22,7 +22,7 @@ service_period_ms = 5
 caps = ["mouse", "hdf"]
 
 # The canvas of the frame writer (rtl/acorn26_fbw.v, D26): 640 x 512 RGB565, every VIDC mode centred in it (TV modes line doubled, 320-wide modes pixel
-# doubled, modes over 640 x 512 halved); shown 2 x 2 (1280 x 1024), centred on 1920 x 1080. Four buffers at the reset values of FB_BASE / FB_STRIDE (rtl/acorn26_regs.v)
+# doubled, modes over 640 x 512 halved; mode 23 has a picture of its own, [alt_video]); shown 2 x 2 (1280 x 1024), centred on 1920 x 1080. Four buffers at the reset values of FB_BASE / FB_STRIDE (rtl/acorn26_regs.v)
 [video]
 w = 640
 h = 512
@@ -36,6 +36,22 @@ reg_latest = "video.fb_latest"
 reg_seq = "video.frame_seq"
 reg_fb_base = "video.fb_base"
 reg_fb_stride = "video.fb_stride"
+
+# Mode 23 (1152 x 896, black and white) at 1:1 in the middle of 1920 x 1080: a second picture with one buffer at 0x02600000 (above the machine's RAM and ROM), which the frame
+# writer fills while the machine is in that mode (vid.geom b31); acorn26.poll switches (D41). No page flips, so no base or stride registers.
+[alt_video]
+w = 1152
+h = 896
+scale = 1
+x0 = 384
+y0 = 92
+fb_base = 0x02600000
+fb_stride = 0
+nbuf = 1
+reg_latest = "video.fb_latest"
+reg_seq = "video.frame_seq"
+reg_fb_base = 0
+reg_fb_stride = 0
 
 # The hotkeys (T181; keys as hotkeys.h: 0-63 = col * 8 + row, 64 = RESTORE, 255 = none): C= (the USB keyboard's WIN / CMD key, which the Archimedes
 # keyboard does not have) + RESTORE menu, + "+" / "-" volume, + R reset, + P picture mode; no swap key (no "Joystick ports" setting). pc_keys: the items

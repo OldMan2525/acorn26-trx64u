@@ -9,20 +9,23 @@
 //   acorn26.load_rom a .rom (the setting's file selector or the file browser) loaded, remembered in the setting, the machine restarted
 //   acorn26.cmos_defaults  the CMOS RAM back to our defaults, the machine restarted
 //   acorn26.set_system  the "Video system" setting
-//   acorn26.poll     twice a second: the clock into the PCF8583, a changed CMOS RAM into its file, a mounted hard disk into the CMOS RAM (IDEFSDiscs)
+//   acorn26.poll     ten times a second: the picture follows mode 23; twice a second: the clock into the PCF8583, a changed CMOS RAM into its file, a mounted hard disk into the CMOS RAM (IDEFSDiscs)
 //   acorn26.new_disk a blank floppy or hard disk image (acorn26_blank.h), written in steps; the states acorn26.new_adf / new_hdf suggest its name
 // The images themselves are the base's: window.mount / sectors.mount and media.poll ([window_media], [sector_media] of desc.toml). The IDE card's ROM is a file
 // of the person's (roms/ide.rom, 16 KB): the start hook writes it into the card; without it the machine has no card, only floppies.
 // The keyboard and the mouse need no code here: the base's media.poll ([core] service_op of desc.toml) writes them to the input registers ([rawkeys], [mouse]).
 //   acorn26.frames   the frame counter of the gateware (INFO, 0x0A8): frames the writer completed; it stands while the menu has the machine frozen
 // The registers are named by the driver table the SDK generates from gateware.toml (DRV_<block>_<property>_ADDR), relative to the core window.
-// The picture is the writer's 1152 x 896 canvas (rtl/acorn26_fbw.v); the S0 "Save picture" operation is gone (a 2 MB canvas does not fit its buffer).
+// The picture is the writer's 640 x 512 canvas, and for mode 23 a second one of 1152 x 896 at 1:1 (rtl/acorn26_fbw.v, D26, D41).
 #include <stddef.h>
 #include <stdint.h>
 #include "libapi.h"
 #include "libfmt.h"
 #include "core_hooks.h"
 #include "drvtab.h"
+#include "ctx.h"
+#include "desc.h"
+#include "video.h"
 #include "acorn26_blank.h"
 
 namespace {
@@ -86,7 +89,7 @@ const char *frames(CoreCtx *)
     return g_frames;
 }
 
-// "Video system" (D8), as the SNES (cores/snes/app/lib/snes.cc) and the Vectrex (vectrex-trx64u-dev 44ea318): NTSC (60 Hz) or PAL (50 Hz) through
+// "Video system" (D8), as the SNES (cores/snes/app/lib/snes.cc) and the Vectrex (vectrex-trx64u): NTSC (60 Hz) or PAL (50 Hz) through
 // video_set_system only (picture_set_system's numbers: 0 PAL, 1 NTSC; api.md 4.16.5), so the Picture list offers the matching HDMI rows. No C64_VIDEOFORMAT
 // write: that moves sys_clk (the host's mode controller) and with it the HDMI synthesizer's reference. The System Mode stays PAL; the idle raster's
 // 50 / 60 Hz (and so the A/V port's rate and its menu fit) and av_v60 follow VMODE b0 (layer2_acorn26.v). PAL-60 is gone (with sys_clk fixed it would be
@@ -291,9 +294,41 @@ void cmos_load(bool defaults)
 enum { CHUNK = 16384, POD_N = 16384 };
 uint8_t g_chunk[CHUNK];                 // the working buffer of everything below
 
-int poll(CoreCtx *, const OpArgs &, OpOut &)
+// ---- mode 23 at full size (D41): VID_GEOM b31 says that the frame writer puts its frames into the second picture (desc.toml [alt_video], one buffer, no page
+// flips); the pixel layer follows. Video is the only memory of what is shown. The page flip the base asked for last (PX_BACK) names a buffer of the canvas; our
+// pix_layer.v drops it, and the address is repeated here a few times a second, so that nothing can leave a wrong picture standing (the Atari ST core's S20).
+enum { PX_BACK_REG = 0x6088 };                          // video.h PX_BACK, through the core window; byte 3 commits
+int g_tick;
+void follow_picture(CoreCtx *c)
 {
-    if (!g_api || !g_api->io || !g_rom_size) {
+    if (!c || !c->video || !c->desc || !c->desc->alt_video || !c->started) {
+        return;
+    }
+    const int big = (g_api->io->rd(reg(DRV_vid_geom_ADDR) + 3) & 0x80) ? 1 : 0;
+    const bool ours = !c->menu_open && !c->frozen;      // the layer is the core's
+    bool changed = false;
+    if (big != c->video->picture()) {
+        c->video->select_picture(big);
+        if (ours) {
+            c->video->show();
+        }
+        changed = true;
+    }
+    if (big && ours && c->video->visible() && (changed || g_tick % 2 == 0)) {
+        for (int i = 0; i < 4; i++) {
+            g_api->io->wr(PX_BACK_REG + i, (uint8_t)(c->desc->alt_video->fb_base >> (8 * i)));
+        }
+    }
+}
+
+int poll(CoreCtx *c, const OpArgs &, OpOut &)
+{
+    if (!g_api || !g_api->io) {
+        return OPE_OK;
+    }
+    g_tick = (g_tick + 1) % 10;
+    follow_picture(c);
+    if (!g_rom_size || g_tick % 5) {                    // the rest twice a second
         return OPE_OK;
     }
     clock_write(nullptr);
@@ -755,7 +790,7 @@ extern "C" int acorn26_register(const LibApi *api, LibRecord *out)
     out->ops = ops;
     out->nops = sizeof ops / sizeof ops[0];
     out->poll.op = "acorn26.poll";
-    out->poll.period_ms = 500;
+    out->poll.period_ms = 100;
     out->poll.when_frozen = false;
     out->states = states;
     out->nstates = sizeof states / sizeof states[0];
