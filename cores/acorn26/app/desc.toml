@@ -100,7 +100,7 @@ clamp = 4000
 step = 127
 interval_ms = 4
 
-# ---- the video system of HDMI and the A/V port (D8): NTSC 60 Hz by default. A large core's host starts at
+# ---- the video system of HDMI and the A/V port (docs/dev/DECISIONS.md D8): NTSC 60 Hz by default. A large core's host starts at
 # PAL 50 Hz; without this the Picture list offers 50 Hz rows only and the A/V port runs PAL. As the SNES / Vectrex: video_set_system and VMODE b0 only
 # (no C64_VIDEOFORMAT: the System Mode and sys_clk stay PAL); PAL-60 is gone. The start hook applies it at every start too.
 [[core_setting]]
@@ -134,11 +134,7 @@ ext = ".rom"
   closes_menu = true
 
 # ---- tasks
-[[task]]
-label = "Reset"
-op = "machine.cold_reset"
-closes_menu = true
-
+# Reset and Restart Core are the first two rows of F1 in every core: the base draws them (SDK 0.9.0, T366)
 # the disks (S5): floppy drives 0 and 1 (ADFS :0 and :1), hard disks 0 and 1 of the IDE card (IDEFS :4 and :5; they need the card's ROM, roms/ide.rom)
 [[task]]
 label = "Eject FD0"

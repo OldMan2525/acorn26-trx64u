@@ -4,7 +4,7 @@ The Acorn Archimedes, the first home computer with an ARM processor, for the [TR
 (Amber a23), MEMC, VIDC, IOC, 4 MB RAM, two floppy drives and two hard disks. The machine is [Archie_MiSTer](https://github.com/MiSTer-devel/Archie_MiSTer), the Archie core by Stephen Leary.
 It is a **large core**: host and core are one bitstream; power-cycle the C64 Ultimate to return to the menu. Credits: [CREDITS.md](CREDITS.md).
 
-**Status: experimental, core id `acorn26`, release v0.3.8 for host 0.3.8. RISC OS 3.10 and 3.11 run on the C64 Ultimate with picture (also mode 23, 1152 x 896), stereo sound, mouse, floppies (also formatting them) and hard disk.**
+**Status: experimental, core id `acorn26`, release v0.3.10 for host 0.3.10. RISC OS 3.10 and 3.11 run on the C64 Ultimate with picture (also mode 23, 1152 x 896), stereo sound, mouse, floppies (also formatting them) and hard disk.** v0.3.10 is the machine of v0.3.8 with a new menu app; this build is not tested on hardware yet.
 
 ## What you need (nothing is included)
 No ROM, disk image or firmware is in this repository or in the `.cor`. From your own machine:
@@ -18,7 +18,7 @@ RISC OS 2.00, 2.01 and Arthur do not start yet. Another `.rom` can be started fr
 If your `ide.rom` is a text file of hex numbers (`$readmemh` format), `cores/acorn26/tools/hex2rom.py <text file> ide.rom` makes the binary file.
 
 ## Install
-Copy `acorn26.cor` to `/cores` on the stick, keep that name, and put the ROMs in the folder above. Built for host 0.3.8.
+Copy `acorn26.cor` to `/cores` on the stick, keep that name, and put the ROMs in the folder above. Built for host 0.3.10.
 
 ## Use
 Use a USB mouse: left = Select, middle = Menu, right = Adjust. The C64 keyboard types what is printed on its keys; C= gives the keys it has not got:
@@ -58,7 +58,7 @@ Set the HDMI picture to **Integer** for it: *Fit* and *Fill* enlarge it by a fra
 Please report problems as GitHub issues.
 
 ## Build
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). This repository is an overlay for a TRX64U-MultiCore v0.3.8 checkout, not a checkout itself.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). This repository is an overlay for a TRX64U-MultiCore v0.3.10 checkout, not a checkout itself.
 
 ## Licence
 GPL v3: see [LICENSE](LICENSE). The machine's files keep their own terms (GPL v3 or later, LGPL 2.1, BSD): [PROVENANCE.md](PROVENANCE.md).

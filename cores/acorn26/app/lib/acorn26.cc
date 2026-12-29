@@ -89,7 +89,7 @@ const char *frames(CoreCtx *)
     return g_frames;
 }
 
-// "Video system" (D8), as the SNES (cores/snes/app/lib/snes.cc) and the Vectrex (vectrex-trx64u): NTSC (60 Hz) or PAL (50 Hz) through
+// "Video system" (D8), as the SNES (cores/snes/app/lib/snes.cc) and the Vectrex (vectrex-trx64u-dev 44ea318): NTSC (60 Hz) or PAL (50 Hz) through
 // video_set_system only (picture_set_system's numbers: 0 PAL, 1 NTSC; api.md 4.16.5), so the Picture list offers the matching HDMI rows. No C64_VIDEOFORMAT
 // write: that moves sys_clk (the host's mode controller) and with it the HDMI synthesizer's reference. The System Mode stays PAL; the idle raster's
 // 50 / 60 Hz (and so the A/V port's rate and its menu fit) and av_v60 follow VMODE b0 (layer2_acorn26.v). PAL-60 is gone (with sys_clk fixed it would be

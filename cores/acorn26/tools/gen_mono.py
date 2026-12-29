@@ -76,7 +76,7 @@ def edits(t, name, lst):
     return t
 
 
-# a new shown buffer replaces a flip that is still armed (its tools/host_edits.py, S20)
+# a new shown buffer replaces a flip that is still armed (atarist-trx64u-dev tools/host_edits.py, S20)
 FLIP_EDITS = [
     ("        if (p_front[2] != p_front[1]) c_front <= r_front;\n",
      "        // acorn26 (the Atari ST core's S20): a new shown buffer replaces a flip that is still armed (and that flip counts as done, nobody waits for it)\n"
@@ -171,7 +171,7 @@ def build(ref, out):
     shutil.copytree(src, dst)
     for name, fn in EDITS.items():
         wr(os.path.join(dst, name), fn(rd(os.path.join(src, name))))
-    # The boot ROM (T320 / MultiCore #392): the PET copy carries the host's fast-start ROM
+    # The boot ROM (notes/large-core-60hz-menu-recipe.md of rix-multicore-management, T320 / MultiCore #392): the PET copy carries the host's fast-start ROM
     # (blob fbd3547c), which takes the FTST marker of "Core program = Flash" for a failed fast start and waits for JTAG. A core takes host/bootrom_core_pkg.vhd
     # (blob 886c4cff07, the VC-20's large-core ROM) as its bootrom_pkg.vhd, as cps1 does. Another blob stops the script: look before taking it.
     core_rom = os.path.join(ref, "host/bootrom_core_pkg.vhd")

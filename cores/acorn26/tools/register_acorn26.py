@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Used unchanged in a v0.3.10 tree (2395b4d8). Only comments may change here without a new Vivado run: this file is in the bitstream key (ci/lib.sh mono_key), comments are not.
 """Registers the Acorn Archimedes core in a TRX64U-MultiCore 0.3.8 tree (tag v0.3.8, ee0ea383). Branch host-0.3.7 of the overlay keeps the 0.3.7 form.
 Run from the root of the tree the overlay was copied into:  python3 cores/acorn26/tools/register_acorn26.py
 Idempotent: every edit is skipped when its marker is already there, and must otherwise match its anchor (else the script stops naming the file and the anchor).
