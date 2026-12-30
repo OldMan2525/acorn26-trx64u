@@ -86,6 +86,7 @@ set fh [open $bdir/layer2_mono.v w]; puts -nonewline $fh $txt; close $fh
 set ac ../cores/acorn26
 set a26_out [file normalize $bdir]
 set ::env(A26_OOC_OUT) $a26_out
+set ::env(A26_OOC_PART) $part   ;# the chip of this build (tools/mono_part.py exchanges it for the XC7A100T)
 puts "=== acorn26: machine out of context (log $a26_out/machine_ooc.log)"
 if {[catch {exec vivado -mode batch -nojournal -log $a26_out/machine_ooc.log -source $ac/machine_ooc.tcl >@ stdout 2>@ stderr} a26_err]} {
   if {![file exists $a26_out/machine.dcp]} { error "acorn26: the machine's out-of-context synthesis failed ($a26_err); see $a26_out/machine_ooc.log" }

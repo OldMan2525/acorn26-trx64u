@@ -9,6 +9,10 @@
 set here [file dirname [file normalize [info script]]]
 set out  [file normalize $::env(A26_OOC_OUT)]
 set src  $here/rtl/src
+# the chip: build_mono.tcl hands over its own (A26_OOC_PART), so the machine's netlist is always for the chip of the full build; default the XC7A50T
+set part xc7a50tfgg484-1
+if {[info exists ::env(A26_OOC_PART)] && $::env(A26_OOC_PART) ne ""} { set part $::env(A26_OOC_PART) }
+puts "=== machine OOC: part $part"
 file mkdir $out/rtl
 cd $out
 set skip [list sram_byte_en.v sram_line_en.v a23_barrel_shift_fpga.v a23_decompile.v debug_functions.v memory_configuration.v a23_config_defines.v a23_localparams.v a23_functions.v]
@@ -27,7 +31,7 @@ puts $fh "create_clock -name a26_pix -period 10.317 \[get_ports CLKPIX_I\]"
 puts $fh "set_clock_groups -asynchronous -group a26_sys -group a26_pix"
 close $fh
 read_xdc -mode out_of_context $out/machine_ooc.xdc
-synth_design -top archimedes_top -part xc7a50tfgg484-1 -mode out_of_context -flatten_hierarchy none -include_dirs [list $src/amber]
+synth_design -top archimedes_top -part $part -mode out_of_context -flatten_hierarchy none -include_dirs [list $src/amber]
 write_checkpoint -force $out/machine.dcp
 write_verilog -force -mode synth_stub $out/machine_stub.v
 report_utilization -hierarchical -hierarchical_depth 3 -file $out/machine_util.rpt

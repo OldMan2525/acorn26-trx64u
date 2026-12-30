@@ -4,21 +4,21 @@ The Acorn Archimedes, the first home computer with an ARM processor, for the [TR
 (Amber a23), MEMC, VIDC, IOC, 4 MB RAM, two floppy drives and two hard disks. The machine is [Archie_MiSTer](https://github.com/MiSTer-devel/Archie_MiSTer), the Archie core by Stephen Leary.
 It is a **large core**: host and core are one bitstream; power-cycle the C64 Ultimate to return to the menu. Credits: [CREDITS.md](CREDITS.md).
 
-**Status: experimental, core id `acorn26`, release v0.3.10 for host 0.3.10. RISC OS 3.10 and 3.11 run on the C64 Ultimate with picture (also mode 23, 1152 x 896), stereo sound, mouse, floppies (also formatting them) and hard disk.** v0.3.10 is the machine of v0.3.8 with a new menu app; this build is not tested on hardware yet.
+**Status: experimental, core id `acorn26`, release v0.4.0 for host 0.4.0. RISC OS 3.10 and 3.11 run on the C64 Ultimate with picture (also mode 23, 1152 x 896), stereo sound, mouse, floppies (also formatting them) and hard disk.** v0.4.0 is the same machine with a new menu app; it runs on a C64 Ultimate (XC7A50T, 2026-12-30). The new file for the XC7A100T has not been tested on hardware yet.
 
 ## What you need (nothing is included)
 No ROM, disk image or firmware is in this repository or in the `.cor`. From your own machine:
 
 | File on the stick | What | Needed? |
 |---|---|---|
-| `/cores/acorn26/roms/riscos.rom` | RISC OS 3.10 or 3.11, one file of 2,097,152 bytes | yes; without it you see a test picture |
+| `/cores/acorn26/roms/riscos.rom` | RISC OS 3.10 or 3.11, one file of 2,097,152 bytes | yes; without it you see a test picture and a message that names the file |
 | `/cores/acorn26/roms/ide.rom` | the ROM of the IDE card, 16,384 bytes | only for hard disks |
 
 RISC OS 2.00, 2.01 and Arthur do not start yet. Another `.rom` can be started from the file browser ("Load as RISC OS ROM") or chosen in the setting "RISC OS ROM"; the core remembers it.
 If your `ide.rom` is a text file of hex numbers (`$readmemh` format), `cores/acorn26/tools/hex2rom.py <text file> ide.rom` makes the binary file.
 
 ## Install
-Copy `acorn26.cor` to `/cores` on the stick, keep that name, and put the ROMs in the folder above. Built for host 0.3.10.
+Download the file for your FPGA: `acorn26.cor` for the XC7A50T (C64 Ultimate), `acorn26_100T.cor` for the XC7A100T; the host refuses the other one. Copy it to `/cores` on the stick as `acorn26.cor`, and put the ROMs in the folder above. Built for host 0.4.0.
 
 ## Use
 Use a USB mouse: left = Select, middle = Menu, right = Adjust. The C64 keyboard types what is printed on its keys; C= gives the keys it has not got:
@@ -58,7 +58,7 @@ Set the HDMI picture to **Integer** for it: *Fit* and *Fill* enlarge it by a fra
 Please report problems as GitHub issues.
 
 ## Build
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). This repository is an overlay for a TRX64U-MultiCore v0.3.10 checkout, not a checkout itself.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). This repository is an overlay for a TRX64U-MultiCore v0.4.0 checkout, not a checkout itself.
 
 ## Licence
 GPL v3: see [LICENSE](LICENSE). The machine's files keep their own terms (GPL v3 or later, LGPL 2.1, BSD): [PROVENANCE.md](PROVENANCE.md).

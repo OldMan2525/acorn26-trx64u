@@ -57,9 +57,11 @@ int main(int argc, char **argv)
     char m[200];
     const std::string R = "/SD/cores/acorn26/roms/", S = "/SD/cores/acorn26/saves/";
     hooks.start(m, 200); CK(!run_r && runs == 0);                                                  // no ROM: held
+    CK(g_rommsg.state == 1 && strstr(g_rommsg.text, "riscos.rom") && strstr(g_rommsg.text, "into /SD/cores/acorn26/roms/, then choose Restart Core"));    // the box is asked for, its text whole
     CK(op("acorn26.poll", "") == OPE_OK); CK(op("acorn26.cmos_defaults", "") == OPE_FAILED);
+    g_rommsg.state = 0;                                                                            // (no dlg service here: test_rommsg.cc has the box itself)
     files[R + "a.txt"] = Buf(5); files[R + "ROS311.ROM"] = Buf(0x200000, 0x31);
-    hooks.start(m, 200); CK(run_r && runs == 1 && romarea[5] == 0x31);                              // any .rom of a ROM's size
+    hooks.start(m, 200); CK(run_r && runs == 1 && romarea[5] == 0x31); CK(g_rommsg.state == 0);                              // any .rom of a ROM's size
     CK(files.count(S + "ROS311.cmos")); CK(ram[0xC0] == 27 && ram[0xC1] == 20 && ram[0x3F] == sum(ram)); CK(ram[0xC5] == 0x91 && ram[0x14] == 27);
     CK(ram[2] == 0x58 && ram[3] == 0x59 && ram[4] == 0x23 && ram[5] == (0xC0 | 0x31) && ram[6] == (5 << 5 | 0x12));    // Friday 31 December 2027
     files[R + "riscos.rom"] = Buf(0x80000, 0x20);

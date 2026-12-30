@@ -1,6 +1,6 @@
 # Provenance
 
-Where every third-party or derived part comes from, under which terms, and what was changed. State: 2026-12-29 (v0.3.10; the sources of the machine are those of v0.3.8).
+Where every third-party or derived part comes from, under which terms, and what was changed. State: 2026-12-30 (v0.4.0; the sources of the machine are those of v0.3.8).
 Rights holders who see a problem with any part listed here: please open an issue, and the part concerned is removed.
 
 ## 1. The machine: MiSTer-devel/Archie_MiSTer

@@ -20,6 +20,7 @@ P
 { echo 'static const char *const desc_names[] = {'; grep -v '^ *#' "$D/../../app/desc.toml" | grep -oE '"acorn26\.[a-z0-9_.]+"' | sort -u | sed 's/$/,/'; echo '};'; } > "$O/names.h"
 g++ -std=gnu++17 -Wall -Wno-unused-function -fsanitize=address,undefined -DVIDEOMODE_NO_BOARD -I"$O" -I"$T/coreapp/src" -I"$T/app/video" -I"$T/app/loader" -I"$T/app/sdk" -I"$T/app/include" -o "$O/t" "$D/test_app.cc" "$T/coreapp/src/video.cc" "$T/tests/coreapp/video_stub.cc" "$T/app/video"/{videomode,edid}.cc
 "$O/t" "$O"
+g++ -std=gnu++20 -Wall -Wno-unused-function -fsanitize=address,undefined -I"$T/app/sdk" -I"$T/coreapp/src" -I"$T/app/include" -o "$O/r" "$D/test_rommsg.cc"; "$O/r"    # the missing-ROM box
 python3 -I "$D/check_adfs.py" "$O"/blank?.img; rm -f "$O"/blank?.img    # the blank images, read by the rules of Linux's fs/adfs
 # D41: the picture switch of mode 23 with the base's own Video class; the numbers of both pictures come from desc.toml
 python3 -I - "$D/../../app/desc.toml" "$D/../../app/gateware.toml" > "$O/desc23.h" <<'P'

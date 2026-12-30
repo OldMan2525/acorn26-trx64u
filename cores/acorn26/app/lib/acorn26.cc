@@ -27,6 +27,7 @@
 #include "desc.h"
 #include "video.h"
 #include "acorn26_blank.h"
+#include "rommsg.h"
 
 namespace {
 
@@ -323,6 +324,7 @@ void follow_picture(CoreCtx *c)
 
 int poll(CoreCtx *c, const OpArgs &, OpOut &)
 {
+    rommsg_poll();
     if (!g_api || !g_api->io) {
         return OPE_OK;
     }
@@ -646,7 +648,7 @@ int load_rom_file(const char *path)
     return 0;
 }
 // At start: the file the setting names; else riscos.rom, else the first file of a ROM's size with .rom, in the roms folder, then in the core folder. None: the
-// machine stays in reset and the test picture shows (a line in the log says where it looked).
+// machine stays in reset and the test picture shows; a box says what to copy where (rommsg.h).
 bool ends_rom(const char *n)
 {
     int l = 0;
@@ -699,6 +701,7 @@ bool load_rom()
         }
     }
     say("acorn26: no RISC OS ROM in the core's roms folder or the core folder ", dir);
+    rommsg_want(g_api, "The Archimedes needs a RISC OS ROM: copy riscos.rom (RISC OS 3.10 or 3.11, 2 MB) into ", dir, "/roms/, then choose Restart Core in the menu.");
     return false;
 }
 int load_rom_op(CoreCtx *, const OpArgs &a, OpOut &o)

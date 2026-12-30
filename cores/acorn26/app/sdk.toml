@@ -23,7 +23,7 @@ report_bytes = 16384
 [[library]]
 name = "acorn26"
 sources = ["acorn26.cc"]
-headers = ["acorn26_blank.h"]
+headers = ["acorn26_blank.h", "rommsg.h"]
 register = "acorn26_register"
 exports = [{ name = "corehooks", major = 1 }]
 heap_keep = 0
