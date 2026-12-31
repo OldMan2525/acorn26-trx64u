@@ -4,7 +4,7 @@ The Acorn Archimedes, the first home computer with an ARM processor, for the [TR
 (Amber a23), MEMC, VIDC, IOC, 4 MB RAM, two floppy drives and two hard disks. The machine is [Archie_MiSTer](https://github.com/MiSTer-devel/Archie_MiSTer), the Archie core by Stephen Leary.
 It is a **large core**: host and core are one bitstream; power-cycle the C64 Ultimate to return to the menu. Credits: [CREDITS.md](CREDITS.md).
 
-**Status: experimental, core id `acorn26`, release v0.4.0 for host 0.4.0. RISC OS 3.10 and 3.11 run on the C64 Ultimate with picture (also mode 23, 1152 x 896), stereo sound, mouse, floppies (also formatting them) and hard disk.** v0.4.0 is the same machine with a new menu app; it runs on a C64 Ultimate (XC7A50T, 2026-12-30). The new file for the XC7A100T has not been tested on hardware yet.
+**Status: experimental, core id `acorn26`, release v0.4.0 for host 0.4.0. RISC OS 3.10 and 3.11 run on the C64 Ultimate with picture (also mode 23, 1152 x 896), stereo sound, mouse, floppies (also formatting them) and hard disk.** v0.4.0 is the same machine with a new menu app; it runs on a C64 Ultimate (XC7A50T, 2026-12-30). The new file for the XC7A100T runs on real hardware too (2026-12-31), the same as the other one.
 
 ## What you need (nothing is included)
 No ROM, disk image or firmware is in this repository or in the `.cor`. From your own machine:
